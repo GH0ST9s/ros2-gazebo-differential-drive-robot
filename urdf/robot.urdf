@@ -1,0 +1,363 @@
+<?xml version='1.0' encoding='utf-8'?>
+<robot name="distance_robot">
+    <link name="base_link">
+        <inertial>
+            <mass value="10.0" />
+            <inertia ixx="1.0" ixy="0" ixz="0" iyy="1.0" iyz="0" izz="1.0" />
+        </inertial>
+        <visual>
+            <origin xyz="0 0 0" rpy="0 0 0" />
+            <geometry>
+                <box size="2.4 1.35 0.45" />
+            </geometry>
+            <material name="body_blue">
+                <color rgba="0.04 0.25 0.75 1.0" />
+            </material>
+        </visual>
+        <collision>
+            <origin xyz="0 0 0" rpy="0 0 0" />
+            <geometry>
+                <box size="2.4 1.35 0.45" />
+            </geometry>
+        </collision>
+    </link>
+    <link name="front_bumper">
+        <inertial>
+            <mass value="0.3" />
+            <inertia ixx="0.01" ixy="0" ixz="0" iyy="0.01" iyz="0" izz="0.01" />
+        </inertial>
+        <visual>
+            <geometry>
+                <box size="0.18 1.48 0.25" />
+            </geometry>
+            <material name="dark">
+                <color rgba="0.03 0.03 0.03 1.0" />
+            </material>
+        </visual>
+        <collision>
+            <geometry>
+                <box size="0.18 1.48 0.25" />
+            </geometry>
+        </collision>
+    </link>
+    <joint name="front_bumper_joint" type="fixed">
+        <parent link="base_link" />
+        <child link="front_bumper" />
+        <origin xyz="1.25 0 -0.05" rpy="0 0 0" />
+    </joint>
+    <link name="display_housing">
+        <inertial>
+            <mass value="0.3" />
+            <inertia ixx="0.01" ixy="0" ixz="0" iyy="0.01" iyz="0" izz="0.01" />
+        </inertial>
+        <visual>
+            <geometry>
+                <box size="0.16 0.92 0.52" />
+            </geometry>
+            <material name="display_frame">
+                <color rgba="0.015 0.015 0.02 1.0" />
+            </material>
+        </visual>
+        <collision>
+            <geometry>
+                <box size="0.16 0.92 0.52" />
+            </geometry>
+        </collision>
+    </link>
+    <joint name="display_housing_joint" type="fixed">
+        <parent link="base_link" />
+        <child link="display_housing" />
+        <origin xyz="1.13 0 0.30" rpy="0 0 0" />
+    </joint>
+    <link name="display_screen">
+        <inertial>
+            <mass value="0.3" />
+            <inertia ixx="0.01" ixy="0" ixz="0" iyy="0.01" iyz="0" izz="0.01" />
+        </inertial>
+        <visual>
+            <geometry>
+                <box size="0.025 0.76 0.34" />
+            </geometry>
+            <material name="screen">
+                <color rgba="0.01 0.10 0.14 1.0" />
+            </material>
+        </visual>
+        <collision>
+            <geometry>
+                <box size="0.025 0.76 0.34" />
+            </geometry>
+        </collision>
+    </link>
+    <joint name="display_screen_joint" type="fixed">
+        <parent link="display_housing" />
+        <child link="display_screen" />
+        <origin xyz="0.095 0 0" rpy="0 0 0" />
+    </joint>
+    <link name="ultrasonic_mount">
+        <inertial>
+            <mass value="0.3" />
+            <inertia ixx="0.01" ixy="0" ixz="0" iyy="0.01" iyz="0" izz="0.01" />
+        </inertial>
+        <visual>
+            <geometry>
+                <box size="0.18 0.48 0.18" />
+            </geometry>
+            <material name="sensor_mount">
+                <color rgba="0.08 0.08 0.08 1.0" />
+            </material>
+        </visual>
+        <collision>
+            <geometry>
+                <box size="0.18 0.48 0.18" />
+            </geometry>
+        </collision>
+    </link>
+    <joint name="ultrasonic_mount_joint" type="fixed">
+        <parent link="base_link" />
+        <child link="ultrasonic_mount" />
+        <origin xyz="1.12 0 -0.02" rpy="0 0 0" />
+    </joint>
+    <link name="ultrasonic_left">
+        <inertial>
+            <mass value="0.3" />
+            <inertia ixx="0.01" ixy="0" ixz="0" iyy="0.01" iyz="0" izz="0.01" />
+        </inertial>
+        <visual>
+            <geometry>
+                <cylinder radius="0.075" length="0.045" />
+            </geometry>
+            <material name="sensor">
+                <color rgba="0.20 0.65 0.90 1.0" />
+            </material>
+        </visual>
+        <collision>
+            <geometry>
+                <cylinder radius="0.075" length="0.045" />
+            </geometry>
+        </collision>
+    </link>
+    <joint name="ultrasonic_left_joint" type="fixed">
+        <parent link="ultrasonic_mount" />
+        <child link="ultrasonic_left" />
+        <origin xyz="0.105 0.13 0" rpy="0 1.5708 0" />
+    </joint>
+    <link name="ultrasonic_right">
+        <inertial>
+            <mass value="0.3" />
+            <inertia ixx="0.01" ixy="0" ixz="0" iyy="0.01" iyz="0" izz="0.01" />
+        </inertial>
+        <visual>
+            <geometry>
+                <cylinder radius="0.075" length="0.045" />
+            </geometry>
+            <material name="sensor" />
+        </visual>
+        <collision>
+            <geometry>
+                <cylinder radius="0.075" length="0.045" />
+            </geometry>
+        </collision>
+    </link>
+    <joint name="ultrasonic_right_joint" type="fixed">
+        <parent link="ultrasonic_mount" />
+        <child link="ultrasonic_right" />
+        <origin xyz="0.105 -0.13 0" rpy="0 1.5708 0" />
+    </joint>
+    <link name="front_left_wheel">
+        <inertial>
+            <mass value="0.5" />
+            <inertia ixx="0.02" ixy="0" ixz="0" iyy="0.02" iyz="0" izz="0.02" />
+        </inertial>
+        <visual>
+            <geometry>
+                <cylinder radius="0.34" length="0.22" />
+            </geometry>
+            <material name="tire">
+                <color rgba="0.02 0.02 0.02 1.0" />
+            </material>
+        </visual>
+        <collision>
+            <geometry>
+                <cylinder radius="0.34" length="0.22" />
+            </geometry>
+        </collision>
+    </link>
+    <joint name="front_left_wheel_joint" type="continuous">
+        <parent link="base_link" />
+        <child link="front_left_wheel" />
+        <origin xyz="0.72 0.76 -0.30" rpy="1.5708 0 0" />
+        <axis xyz="0 0 -1" />
+    </joint>
+    <link name="rear_left_wheel">
+        <inertial>
+            <mass value="0.5" />
+            <inertia ixx="0.02" ixy="0" ixz="0" iyy="0.02" iyz="0" izz="0.02" />
+        </inertial>
+        <visual>
+            <geometry>
+                <cylinder radius="0.34" length="0.22" />
+            </geometry>
+            <material name="tire" />
+        </visual>
+        <collision>
+            <geometry>
+                <cylinder radius="0.34" length="0.22" />
+            </geometry>
+        </collision>
+    </link>
+    <joint name="rear_left_wheel_joint" type="continuous">
+        <parent link="base_link" />
+        <child link="rear_left_wheel" />
+        <origin xyz="-0.72 0.76 -0.30" rpy="1.5708 0 0" />
+        <axis xyz="0 0 -1" />
+    </joint>
+    <link name="front_right_wheel">
+        <inertial>
+            <mass value="0.5" />
+            <inertia ixx="0.02" ixy="0" ixz="0" iyy="0.02" iyz="0" izz="0.02" />
+        </inertial>
+        <visual>
+            <geometry>
+                <cylinder radius="0.34" length="0.22" />
+            </geometry>
+            <material name="tire" />
+        </visual>
+        <collision>
+            <geometry>
+                <cylinder radius="0.34" length="0.22" />
+            </geometry>
+        </collision>
+    </link>
+    <joint name="front_right_wheel_joint" type="continuous">
+        <parent link="base_link" />
+        <child link="front_right_wheel" />
+        <origin xyz="0.72 -0.76 -0.30" rpy="1.5708 0 0" />
+        <axis xyz="0 0 -1" />
+    </joint>
+    <link name="rear_right_wheel">
+        <inertial>
+            <mass value="0.5" />
+            <inertia ixx="0.02" ixy="0" ixz="0" iyy="0.02" iyz="0" izz="0.02" />
+        </inertial>
+        <visual>
+            <geometry>
+                <cylinder radius="0.34" length="0.22" />
+            </geometry>
+            <material name="tire" />
+        </visual>
+        <collision>
+            <geometry>
+                <cylinder radius="0.34" length="0.22" />
+            </geometry>
+        </collision>
+    </link>
+    <joint name="rear_right_wheel_joint" type="continuous">
+        <parent link="base_link" />
+        <child link="rear_right_wheel" />
+        <origin xyz="-0.72 -0.76 -0.30" rpy="1.5708 0 0" />
+        <axis xyz="0 0 -1" />
+    </joint>
+    <link name="top_platform">
+        <inertial>
+            <mass value="0.3" />
+            <inertia ixx="0.01" ixy="0" ixz="0" iyy="0.01" iyz="0" izz="0.01" />
+        </inertial>
+        <visual>
+            <geometry>
+                <box size="1.15 0.80 0.08" />
+            </geometry>
+            <material name="top_blue">
+                <color rgba="0.06 0.32 0.82 1.0" />
+            </material>
+        </visual>
+        <collision>
+            <geometry>
+                <box size="1.15 0.80 0.08" />
+            </geometry>
+        </collision>
+    </link>
+    <joint name="top_platform_joint" type="fixed">
+        <parent link="base_link" />
+        <child link="top_platform" />
+        <origin xyz="-0.15 0 0.265" rpy="0 0 0" />
+    </joint>
+    <link name="top_sensor">
+        <inertial>
+            <mass value="0.3" />
+            <inertia ixx="0.01" ixy="0" ixz="0" iyy="0.01" iyz="0" izz="0.01" />
+        </inertial>
+        <visual>
+            <geometry>
+                <cylinder radius="0.13" length="0.16" />
+            </geometry>
+            <material name="top_sensor_material">
+                <color rgba="0.10 0.10 0.10 1.0" />
+            </material>
+        </visual>
+        <collision>
+            <geometry>
+                <cylinder radius="0.13" length="0.16" />
+            </geometry>
+        </collision>
+    </link>
+    <joint name="top_sensor_joint" type="fixed">
+        <parent link="base_link" />
+        <child link="top_sensor" />
+        <origin xyz="-0.25 0 0.38" rpy="0 0 0" />
+    </joint>
+
+
+
+    // Diff-Drive System
+    <ros2_control name="GazeboSimSystem" type="system">
+        <hardware>
+            <plugin>gz_ros2_control/GazeboSimSystem</plugin>
+        </hardware>
+
+        <joint name="front_left_wheel_joint">
+            <command_interface name="velocity">
+                <param name="min">-20</param>
+                <param name="max">20</param>
+            </command_interface>
+            <state_interface name="position"/>
+            <state_interface name="velocity"/>
+        </joint>
+
+        <joint name="rear_left_wheel_joint">
+            <command_interface name="velocity">
+                <param name="min">-20</param>
+                <param name="max">20</param>
+            </command_interface>
+            <state_interface name="position"/>
+            <state_interface name="velocity"/>
+        </joint>
+
+        <joint name="front_right_wheel_joint">
+            <command_interface name="velocity">
+                <param name="min">-20</param>
+                <param name="max">20</param>
+            </command_interface>
+            <state_interface name="position"/>
+            <state_interface name="velocity"/>
+        </joint>
+
+        <joint name="rear_right_wheel_joint">
+            <command_interface name="velocity">
+                <param name="min">-20</param>
+                <param name="max">20</param>
+            </command_interface>
+            <state_interface name="position"/>
+            <state_interface name="velocity"/>
+        </joint>
+    </ros2_control>
+
+
+    <gazebo>
+        <plugin filename="gz_ros2_control-system"
+                name="gz_ros2_control::GazeboSimROS2ControlPlugin">
+            <parameters>$(find robot_gazebo)/config/diff_drive_controller.yaml</parameters>
+        </plugin>
+    </gazebo>
+
+
+</robot>
