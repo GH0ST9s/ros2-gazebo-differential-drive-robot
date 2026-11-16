@@ -93,7 +93,7 @@
         <child link="display_screen" />
         <origin xyz="0.095 0 0" rpy="0 0 0" />
     </joint>
-    <link name="ultrasonic_mount">
+    <!-- <link name="ultrasonic_mount">
         <inertial>
             <mass value="0.3" />
             <inertia ixx="0.01" ixy="0" ixz="0" iyy="0.01" iyz="0" izz="0.01" />
@@ -162,7 +162,7 @@
         <parent link="ultrasonic_mount" />
         <child link="ultrasonic_right" />
         <origin xyz="0.105 -0.13 0" rpy="0 1.5708 0" />
-    </joint>
+    </joint> -->
     <link name="front_left_wheel">
         <inertial>
             <mass value="0.5" />
@@ -281,33 +281,6 @@
         <child link="top_platform" />
         <origin xyz="-0.15 0 0.265" rpy="0 0 0" />
     </joint>
-    <link name="top_sensor">
-        <inertial>
-            <mass value="0.3" />
-            <inertia ixx="0.01" ixy="0" ixz="0" iyy="0.01" iyz="0" izz="0.01" />
-        </inertial>
-        <visual>
-            <geometry>
-                <cylinder radius="0.13" length="0.16" />
-            </geometry>
-            <material name="top_sensor_material">
-                <color rgba="0.10 0.10 0.10 1.0" />
-            </material>
-        </visual>
-        <collision>
-            <geometry>
-                <cylinder radius="0.13" length="0.16" />
-            </geometry>
-        </collision>
-    </link>
-    <joint name="top_sensor_joint" type="fixed">
-        <parent link="base_link" />
-        <child link="top_sensor" />
-        <origin xyz="-0.25 0 0.38" rpy="0 0 0" />
-    </joint>
-
-
-
 
     <!-- 2D LiDAR sensor -->
     <link name="lidar_link">
@@ -341,7 +314,7 @@
         <parent link="base_link"/>
         <child link="lidar_link"/>
         <!-- Mounted above the top platform, clear of the existing top sensor. -->
-        <origin xyz="0.25 0 0.38" rpy="0 0 0"/>
+        <origin xyz="0.25 0 0.62" rpy="0 0 0"/>
     </joint>
 
     <!-- Gazebo Harmonic GPU LiDAR configuration -->
