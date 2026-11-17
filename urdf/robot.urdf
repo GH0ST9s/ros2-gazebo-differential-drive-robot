@@ -65,9 +65,10 @@
         </collision>
     </link>
     <joint name="display_housing_joint" type="fixed">
-        <parent link="base_link" />
+        <parent link="front_bumper" />
         <child link="display_housing" />
-        <origin xyz="1.13 0 0.30" rpy="0 0 0" />
+        <!-- Housing is just ahead of the bumper, centered at the bumper's height. -->
+        <origin xyz="0.18 0 0" rpy="0 0 0" />
     </joint>
     <link name="display_screen">
         <inertial>
@@ -241,10 +242,10 @@
     </link>
 
     <joint name="lidar_joint" type="fixed">
-        <parent link="base_link"/>
+        <parent link="top_platform"/>
         <child link="lidar_link"/>
-        <!-- Mounted above the top platform, clear of the existing top sensor. -->
-        <origin xyz="0.25 0 0.62" rpy="0 0 0"/>
+        <!-- LiDAR rests on the top surface of the top platform. -->
+        <origin xyz="0 0 0.09" rpy="0 0 0"/>
     </joint>
 
     <!-- Gazebo Harmonic GPU LiDAR configuration -->
