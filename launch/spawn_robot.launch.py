@@ -1,9 +1,15 @@
 
 from pathlib import Path
 
+from ament_index_python.packages import get_package_share_directory
+
 from launch import LaunchDescription
-from launch.actions import RegisterEventHandler
+from launch.actions import (
+    RegisterEventHandler,
+    IncludeLaunchDescription
+)
 from launch.event_handlers import OnProcessExit
+from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch_ros.actions import Node
 
 
@@ -18,6 +24,27 @@ def generate_launch_description():
     urdf_path = package_path / 'urdf' / 'robot.urdf'
     config_path = package_path / 'config' / 'diff_drive_controller.yaml'
     bridge_config_path = package_path / 'config' / 'bridge.yaml'
+    world_path = package_path / 'worlds' / 'empty_with_sensors.sdf'
+
+    gazebo_launch_path = (
+        Path(get_package_share_directory('ros_gz_sim'))
+        / 'launch'
+        / 'gz_sim.launch.py'
+        
+    )
+    
+    # --------------------------------------------------
+    # Start Gazebo with our custom world
+    # --------------------------------------------------
+
+    gazebo = IncludeLaunchDescription(
+        PythonLaunchDescriptionSource(
+            str(gazebo_launch_path)
+        ),
+        launch_arguments={
+            'gz_args': ['-r ', str(world_path)]
+        }.items()
+    )
 
     # --------------------------------------------------
     # 2. Read robot URDF
@@ -60,6 +87,17 @@ def generate_launch_description():
         parameters=[
             {'config_file': str(bridge_config_path)}
         ]
+    )
+    
+    # --------------------------------------------------
+    # Wait until Gazebo simulation time is advancing
+    # --------------------------------------------------
+
+    wait_for_clock = Node(
+        package='robot_gazebo',
+        executable='wait_for_clock.py',
+        name='wait_for_clock',
+        output='screen'
     )
 
     # --------------------------------------------------
@@ -152,6 +190,31 @@ def generate_launch_description():
 
         return []
 
+    # --------------------------------------------------
+    # Spawn robot after Gazebo clock starts
+    # --------------------------------------------------
+
+    def start_spawn_after_clock(event, context):
+
+        if event.returncode == 0:
+            print(
+                '\nGazebo clock is running. '
+                'Spawning robot...\n'
+            )
+
+            return [spawn_robot]
+
+        print('\nGazebo clock failed to start.\n')
+
+        return []
+
+    start_spawn_handler = RegisterEventHandler(
+        OnProcessExit(
+            target_action=wait_for_clock,
+            on_exit=start_spawn_after_clock
+        )
+    )
+
     start_joint_handler = RegisterEventHandler(
         OnProcessExit(
             target_action=spawn_robot,
@@ -193,14 +256,17 @@ def generate_launch_description():
 
     return LaunchDescription([
 
+        # Start Gazebo and supporting ROS nodes
+        gazebo,
         robot_state_publisher,
-        
         gazebo_bridge,
 
-        spawn_robot,
-
+        # Register handlers before starting processes they monitor
         start_joint_handler,
+        start_diff_drive_handler,
+        start_spawn_handler,
 
-        start_diff_drive_handler
+        # Start waiting for the Gazebo clock
+        wait_for_clock
 
     ])
