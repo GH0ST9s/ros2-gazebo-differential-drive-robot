@@ -17,6 +17,7 @@ def generate_launch_description():
 
     urdf_path = package_path / 'urdf' / 'robot.urdf'
     config_path = package_path / 'config' / 'diff_drive_controller.yaml'
+    bridge_config_path = package_path / 'config' / 'bridge.yaml'
 
     # --------------------------------------------------
     # 2. Read robot URDF
@@ -46,9 +47,23 @@ def generate_launch_description():
             {'use_sim_time': True}
         ]
     )
+    
+    # --------------------------------------------------
+    # 4. Start Gazebo-ROS bridges
+    # --------------------------------------------------
+
+    gazebo_bridge = Node(
+        package='ros_gz_bridge',
+        executable='parameter_bridge',
+        name='ros_gz_bridge',
+        output='screen',
+        parameters=[
+            {'config_file': str(bridge_config_path)}
+        ]
+    )
 
     # --------------------------------------------------
-    # 4. Spawn robot into Gazebo
+    # 5. Spawn robot into Gazebo
     # --------------------------------------------------
 
     spawn_robot = Node(
@@ -67,7 +82,7 @@ def generate_launch_description():
     )
 
     # --------------------------------------------------
-    # 5. Joint state broadcaster spawner
+    # 6. Joint state broadcaster spawner
     # --------------------------------------------------
 
     joint_state_spawner = Node(
@@ -92,7 +107,7 @@ def generate_launch_description():
     )
 
     # --------------------------------------------------
-    # 6. Differential drive controller spawner
+    # 7. Differential drive controller spawner
     # --------------------------------------------------
 
     diff_drive_spawner = Node(
@@ -117,7 +132,7 @@ def generate_launch_description():
     )
 
     # --------------------------------------------------
-    # 7. Start joint state broadcaster after spawning
+    # 8. Start joint state broadcaster after spawning
     # --------------------------------------------------
 
     def start_joint_state_broadcaster(event, context):
@@ -145,7 +160,7 @@ def generate_launch_description():
     )
 
     # --------------------------------------------------
-    # 8. Start differential drive after joint states
+    # 9. Start differential drive after joint states
     # --------------------------------------------------
 
     def start_diff_drive_controller(event, context):
@@ -173,12 +188,14 @@ def generate_launch_description():
     )
 
     # --------------------------------------------------
-    # 9. Launch description
+    # 10. Launch description
     # --------------------------------------------------
 
     return LaunchDescription([
 
         robot_state_publisher,
+        
+        gazebo_bridge,
 
         spawn_robot,
 
