@@ -14,7 +14,7 @@
   <depend>robot_state_publisher</depend>
   <depend>ros_gz_sim</depend>
 
-  # Robot Controller
+  <!-- Robot Controller -->
   <exec_depend>rclpy</exec_depend>
   <exec_depend>rosgraph_msgs</exec_depend>
   <exec_depend>gz_ros2_control</exec_depend>
