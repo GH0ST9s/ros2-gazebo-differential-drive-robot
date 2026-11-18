@@ -103,7 +103,18 @@ def generate_launch_description():
         {'use_sim_time': True}
     ],
     output='screen'
-)
+    )
+    
+    # --------------------------------------------------
+    # Start directional obstacle detector
+    # --------------------------------------------------
+
+    obstacle_detector = Node(
+        package='robot_gazebo',
+        executable='directional_obstacle_detector.py',
+        name='directional_obstacle_detector',
+        output='screen'
+    )
     
     # --------------------------------------------------
     # Wait until Gazebo simulation time is advancing
@@ -276,6 +287,7 @@ def generate_launch_description():
         gazebo,
         robot_state_publisher,
         gazebo_bridge,
+        obstacle_detector,
         rviz,
 
         # Register handlers before starting processes they monitor
