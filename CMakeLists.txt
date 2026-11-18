@@ -10,7 +10,9 @@ install(
 )
 
 install(
-  PROGRAMS scripts/wait_for_clock.py
+  PROGRAMS
+	scripts/wait_for_clock.py
+        scripts/directional_obstacle_detector.py
   DESTINATION lib/${PROJECT_NAME}
 )
 
