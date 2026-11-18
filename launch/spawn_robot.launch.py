@@ -25,6 +25,7 @@ def generate_launch_description():
     config_path = package_path / 'config' / 'diff_drive_controller.yaml'
     bridge_config_path = package_path / 'config' / 'bridge.yaml'
     world_path = package_path / 'worlds' / 'empty_with_sensors.sdf'
+    rviz_config_path = package_path / 'rviz' / 'robot.rviz'
 
     gazebo_launch_path = (
         Path(get_package_share_directory('ros_gz_sim'))
@@ -88,6 +89,21 @@ def generate_launch_description():
             {'config_file': str(bridge_config_path)}
         ]
     )
+    
+    # --------------------------------------------------
+    # Start Rviz2
+    # --------------------------------------------------
+    
+    rviz = Node(
+    package='rviz2',
+    executable='rviz2',
+    name='rviz2',
+    arguments=['-d', str(rviz_config_path)],
+    parameters=[
+        {'use_sim_time': True}
+    ],
+    output='screen'
+)
     
     # --------------------------------------------------
     # Wait until Gazebo simulation time is advancing
@@ -260,6 +276,7 @@ def generate_launch_description():
         gazebo,
         robot_state_publisher,
         gazebo_bridge,
+        rviz,
 
         # Register handlers before starting processes they monitor
         start_joint_handler,

@@ -5,7 +5,7 @@ project(robot_gazebo)
 find_package(ament_cmake REQUIRED)
 
 install(
-  DIRECTORY launch urdf config worlds
+  DIRECTORY launch urdf config worlds rviz
   DESTINATION share/${PROJECT_NAME}
 )
 
