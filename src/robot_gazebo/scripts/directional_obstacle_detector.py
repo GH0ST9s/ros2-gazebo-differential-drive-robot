@@ -33,6 +33,7 @@ class DirectionalObstacleDetector(Node):
             'Directional obstacle detector started.'
         )
 
+    
     def scan_callback(self, msg):
 
         sectors = {
@@ -41,15 +42,22 @@ class DirectionalObstacleDetector(Node):
             'rear': [],
             'right': []
         }
+
         status_msg = ObstacleStatus()
 
         for i, distance in enumerate(msg.ranges):
 
             angle = msg.angle_min + i * msg.angle_increment
 
-            if not math.isfinite(distance):
+            # Ignore invalid readings.
+            if math.isnan(distance) or distance == -float('inf'):
                 continue
 
+            # Positive infinity means no return within the sensor range.
+            if distance == float('inf'):
+                distance = msg.range_max
+
+            # Discard readings outside the valid measurement range.
             if not (msg.range_min <= distance <= msg.range_max):
                 continue
 
@@ -83,24 +91,25 @@ class DirectionalObstacleDetector(Node):
 
             else:
                 current_status = 'NO OBJECT DETECTED'
+                minimum_distance = float('inf')
                 message = f'{direction.upper()}: {current_status}'
-                
+
             setattr(status_msg, direction, current_status)
 
             setattr(
                 status_msg,
                 f'{direction}_distance',
-                minimum_distance if distances else float('inf')
+                minimum_distance
             )
 
             previous = self.previous_status.get(direction)
 
             if current_status != previous:
-
                 self.get_logger().info(message)
-
                 self.previous_status[direction] = current_status
+
         self.publisher.publish(status_msg)
+
 
 
 def main(args=None):
