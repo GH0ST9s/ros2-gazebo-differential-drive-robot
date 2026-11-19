@@ -13,6 +13,7 @@ install(
   PROGRAMS
 	scripts/wait_for_clock.py
         scripts/directional_obstacle_detector.py
+        scripts/obstacle_avoidance_decision.py
   DESTINATION lib/${PROJECT_NAME}
 )
 
