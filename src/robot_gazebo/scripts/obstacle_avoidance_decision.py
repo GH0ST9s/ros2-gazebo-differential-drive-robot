@@ -42,7 +42,7 @@ class ObstacleAvoidanceDecision(Node):
         self.turn_start_time = None
 
         # Turning configuration
-        self.turn_speed = 0.5
+        self.turn_speed = 1.0
         self.minimum_turn_duration = 1.0
         self.front_clearance_distance = 2.3
         
@@ -158,7 +158,7 @@ class ObstacleAvoidanceDecision(Node):
                 self.front_status == 'CLEAR'
                 and self.front_distance >= self.front_clearance_distance
             ):
-                cmd.twist.linear.x = 0.3
+                cmd.twist.linear.x = 0.6
                 cmd.twist.angular.z = 0.0
 
             elif self.left_status == 'CLEAR':
@@ -180,7 +180,7 @@ class ObstacleAvoidanceDecision(Node):
                 self.get_logger().info('Starting right turn.')
 
             elif self.rear_status == 'CLEAR':
-                cmd.twist.linear.x = -0.2
+                cmd.twist.linear.x = -0.4
                 cmd.twist.angular.z = 0.0
 
             else:
