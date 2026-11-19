@@ -5,6 +5,7 @@ import math
 import rclpy
 from rclpy.node import Node
 from sensor_msgs.msg import LaserScan
+from robot_interfaces.msg import ObstacleStatus
 
 
 class DirectionalObstacleDetector(Node):
@@ -13,6 +14,11 @@ class DirectionalObstacleDetector(Node):
         super().__init__('directional_obstacle_detector')
 
         self.threshold = 2.0
+        self.publisher = self.create_publisher(
+            ObstacleStatus,
+            '/obstacle_status',
+            10
+        )
 
         self.previous_status = {}
 
@@ -35,6 +41,7 @@ class DirectionalObstacleDetector(Node):
             'rear': [],
             'right': []
         }
+        status_msg = ObstacleStatus()
 
         for i, distance in enumerate(msg.ranges):
 
@@ -77,6 +84,14 @@ class DirectionalObstacleDetector(Node):
             else:
                 current_status = 'NO OBJECT DETECTED'
                 message = f'{direction.upper()}: {current_status}'
+                
+            setattr(status_msg, direction, current_status)
+
+            setattr(
+                status_msg,
+                f'{direction}_distance',
+                minimum_distance if distances else float('inf')
+            )
 
             previous = self.previous_status.get(direction)
 
@@ -85,6 +100,7 @@ class DirectionalObstacleDetector(Node):
                 self.get_logger().info(message)
 
                 self.previous_status[direction] = current_status
+        self.publisher.publish(status_msg)
 
 
 def main(args=None):
