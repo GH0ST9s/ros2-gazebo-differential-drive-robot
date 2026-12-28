@@ -4,7 +4,6 @@ import rclpy
 from rclpy.node import Node
 
 from robot_interfaces.msg import ObstacleStatus
-from geometry_msgs.msg import TwistStamped
 
 
 class ObstacleAvoidanceDecision(Node):
@@ -19,12 +18,9 @@ class ObstacleAvoidanceDecision(Node):
             10
         )
 
-        self.publisher = self.create_publisher(
-            TwistStamped,
-            '/diff_drive_base_controller/cmd_vel',
-            10
-        )
-        
+        # Velocity publishing is intentionally disabled during Stage 4
+        # so we can verify decision logic safely via logs only.
+
         self.front_status = 'NO OBJECT DETECTED'
         self.left_status = 'NO OBJECT DETECTED'
         self.rear_status = 'NO OBJECT DETECTED'
@@ -36,23 +32,24 @@ class ObstacleAvoidanceDecision(Node):
         self.right_distance = float('inf')
 
         self.last_sensor_update = None
-        
+        self.last_decision = None
+
         # Turning state
         self.turn_direction = None
         self.turn_start_time = None
 
-        # Turning configuration
-        self.turn_speed = 1.0
+        # Decision parameters
+        self.sensor_timeout = 0.5
         self.minimum_turn_duration = 1.0
         self.front_clearance_distance = 2.3
-        
+
         self.timer = self.create_timer(
             0.1,
             self.control_loop
         )
 
         self.get_logger().info(
-            'Obstacle avoidance decision node started.'
+            'Obstacle avoidance decision node started (log-only mode; movement disabled).'
         )
 
     def obstacle_callback(self, msg):
@@ -67,127 +64,89 @@ class ObstacleAvoidanceDecision(Node):
         self.rear_distance = msg.rear_distance
         self.right_distance = msg.right_distance
 
-        self.get_logger().info(
-            f'Front: {self.front_status} ({self.front_distance:.2f} m) | '
-            f'Left: {self.left_status} ({self.left_distance:.2f} m) | '
-            f'Rear: {self.rear_status} ({self.rear_distance:.2f} m) | '
-            f'Right: {self.right_status} ({self.right_distance:.2f} m)'
-        )
-        
         self.last_sensor_update = self.get_clock().now()
-        
-    
-    def control_loop(self):
 
-        cmd = TwistStamped()
-        cmd.header.stamp = self.get_clock().now().to_msg()
+    def reset_turn_state(self):
+        self.turn_direction = None
+        self.turn_start_time = None
 
-        # SAFETY CHECK 1: Wait for the first sensor message.
+    def decide_action(self):
+
+        # SAFETY CHECK 1: Wait until the first sensor message arrives.
         if self.last_sensor_update is None:
-            self.publisher.publish(cmd)
-            return
+            return 'WAIT FOR SENSOR DATA'
 
-        # SAFETY CHECK 2: Stop if sensor data becomes stale.
-        elapsed = (
-            self.get_clock().now() - self.last_sensor_update
-        ).nanoseconds / 1e9
+        # SAFETY CHECK 2: Stop if sensor data becomes stale or clock resets.
+        now = self.get_clock().now()
+        elapsed = (now - self.last_sensor_update).nanoseconds / 1e9
 
-        if elapsed > 0.5:
-            self.get_logger().warn(
-                'Sensor data timeout! Stopping robot.'
-            )
-            self.turn_direction = None
-            self.turn_start_time = None
-            self.publisher.publish(cmd)
-            return
+        if elapsed < 0.0 or elapsed > self.sensor_timeout:
+            self.reset_turn_state()
+            return 'SENSOR TIMEOUT - STOP'
 
-        # STATE 1: Continue an existing turn.
+        # STATE 1: Continue an active turn.
         if self.turn_direction is not None:
-            
-            # Stop turning if the selected direction becomes blocked.
+
+            # Stop turning if the selected side becomes blocked.
             if self.turn_direction == 'left' and self.left_status != 'CLEAR':
-                self.get_logger().warn(
-                    'Left side is no longer clear. Stopping turn.'
-                )
-                self.turn_direction = None
-                self.turn_start_time = None
-                self.publisher.publish(cmd)
-                return
+                self.reset_turn_state()
+                return 'STOP'
 
             if self.turn_direction == 'right' and self.right_status != 'CLEAR':
-                self.get_logger().warn(
-                    'Right side is no longer clear. Stopping turn.'
-                )
-                self.turn_direction = None
-                self.turn_start_time = None
-                self.publisher.publish(cmd)
-                return
+                self.reset_turn_state()
+                return 'STOP'
 
-            turn_elapsed = (
-                self.get_clock().now() - self.turn_start_time
-            ).nanoseconds / 1e9
+            turn_elapsed = (now - self.turn_start_time).nanoseconds / 1e9
 
-            cmd.twist.linear.x = 0.0
-
-            if self.turn_direction == 'left':
-                cmd.twist.angular.z = self.turn_speed
-
-            elif self.turn_direction == 'right':
-                cmd.twist.angular.z = -self.turn_speed
-
-            # End the turn only after the minimum duration
-            # and when the front has enough clearance.
+            # End the turn only after the minimum duration and enough front clearance.
             if (
                 turn_elapsed >= self.minimum_turn_duration
                 and self.front_status == 'CLEAR'
                 and self.front_distance >= self.front_clearance_distance
             ):
-                self.get_logger().info(
-                    'Front is clear. Ending turn.'
-                )
+                self.reset_turn_state()
+                return 'MOVE FORWARD'
 
-                self.turn_direction = None
-                self.turn_start_time = None
+            if self.turn_direction == 'left':
+                return 'TURN LEFT'
 
-                cmd.twist.angular.z = 0.0
+            return 'TURN RIGHT'
 
         # STATE 2: No active turn.
-        else:
+        if self.front_status == 'CLEAR':
+            return 'MOVE FORWARD'
 
-            if (
-                self.front_status == 'CLEAR'
-                and self.front_distance >= self.front_clearance_distance
-            ):
-                cmd.twist.linear.x = 0.6
-                cmd.twist.angular.z = 0.0
+        if self.left_status == 'CLEAR':
+            self.turn_direction = 'left'
+            self.turn_start_time = now
+            return 'TURN LEFT'
 
-            elif self.left_status == 'CLEAR':
-                self.turn_direction = 'left'
-                self.turn_start_time = self.get_clock().now()
+        if self.right_status == 'CLEAR':
+            self.turn_direction = 'right'
+            self.turn_start_time = now
+            return 'TURN RIGHT'
 
-                cmd.twist.linear.x = 0.0
-                cmd.twist.angular.z = self.turn_speed
+        # Fail safe when front, left, and right are all blocked or unknown.
+        return 'STOP'
 
-                self.get_logger().info('Starting left turn.')
+    def control_loop(self):
 
-            elif self.right_status == 'CLEAR':
-                self.turn_direction = 'right'
-                self.turn_start_time = self.get_clock().now()
+        decision = self.decide_action()
 
-                cmd.twist.linear.x = 0.0
-                cmd.twist.angular.z = -self.turn_speed
+        if decision != self.last_decision:
+            details = (
+                f'Front: {self.front_status} ({self.front_distance:.2f} m) | '
+                f'Left: {self.left_status} ({self.left_distance:.2f} m) | '
+                f'Right: {self.right_status} ({self.right_distance:.2f} m) | '
+                f'Rear: {self.rear_status} ({self.rear_distance:.2f} m)'
+            )
 
-                self.get_logger().info('Starting right turn.')
-
-            elif self.rear_status == 'CLEAR':
-                cmd.twist.linear.x = -0.4
-                cmd.twist.angular.z = 0.0
-
+            if decision == 'SENSOR TIMEOUT - STOP':
+                self.get_logger().warn(f'Decision: {decision} | {details}')
             else:
-                cmd.twist.linear.x = 0.0
-                cmd.twist.angular.z = 0.0
+                self.get_logger().info(f'Decision: {decision} | {details}')
 
-        self.publisher.publish(cmd)
+            self.last_decision = decision
 
 
 def main(args=None):
@@ -204,7 +163,7 @@ def main(args=None):
 
     finally:
         node.destroy_node()
-        
+
         if rclpy.ok():
             rclpy.shutdown()
 
