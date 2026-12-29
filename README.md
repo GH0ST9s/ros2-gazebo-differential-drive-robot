@@ -17,9 +17,9 @@ The robot spawns into Gazebo with a 360° 2D LiDAR sensor, classifies nearby obs
 7. [Workspace Setup & Build](#7-workspace-setup--build)
 8. [Launching the Simulation](#8-launching-the-simulation)
 9. [Obstacle-Avoidance Behavior & Parameters](#9-obstacle-avoidance-behavior--parameters)
-10. [Useful Debugging Commands](#10-useful-debugging-commands)
-11. [Screenshots & Demo](#11-screenshots--demo)
-12. [Project Roadmap](#12-project-roadmap)
+10. [Running Automated Tests](#10-running-automated-tests)
+11. [Useful Debugging & Troubleshooting](#11-useful-debugging--troubleshooting)
+12. [Current Limitations & Future Roadmap](#12-current-limitations--future-roadmap)
 
 ---
 
@@ -106,6 +106,10 @@ odom
     │   │   ├── robot.urdf                    # Robot links, joints, LiDAR & ros2_control plugin
     │   │   ├── add_collisions.py             # Helper script used when generating URDF collisions
     │   │   └── add_inertials.py              # Helper script used when generating URDF inertials
+    │   ├── test/
+    │   │   ├── test_directional_obstacle_detector.py   # Detector unit & validation tests
+    │   │   ├── test_obstacle_avoidance_decision.py     # Decision safety & state-machine unit tests
+    │   │   └── test_detector_decision_integration.py   # End-to-end ROS 2 node integration test
     │   └── worlds/
     │       ├── empty_with_sensors.sdf        # Empty world with Gazebo sensors system
     │       └── obstacle_course.sdf           # Lightweight static arena + dead-end test course
@@ -183,10 +187,10 @@ float32 rear_distance
 float32 right_distance
 ```
 
-Each directional status string is one of:
-- `OBSTACLE DETECTED` — closest valid reading is within that sector's threshold.
+Each directional status string is standardized to one of:
+- `OBSTACLE` — closest valid reading is within that sector's threshold.
 - `CLEAR` — closest valid reading is beyond that sector's threshold (open-space `+inf` LiDAR returns are mapped to `range_max = 8.0 m`).
-- `NO OBJECT DETECTED` — no valid readings were received in that sector (treated as **unsafe / not clear** by the decision node).
+- `UNKNOWN` — no valid readings were received in that sector (distance is set to `NaN` and is **never** treated as `CLEAR`).
 
 ---
 
@@ -312,52 +316,59 @@ ros2 run robot_gazebo obstacle_avoidance_decision.py \
 
 | Sector | Angular Range (default `front_angle_deg = 30.0`) | Default Threshold |
 |---|---|---|
-| **Front** | `-30°` to `+30°` | `2.80 m` (`~1.1 m` air gap ahead of the `1.69 m` front display tip) |
-| **Left** | `+30°` to `+135°` | `1.60 m` |
-| **Right** | `-135°` to `-30°` | `1.60 m` |
-| **Rear** | `> +135°` or `< -135°` | `1.60 m` |
+| **Front** | `-30°` to `+30°` | `2.90 m` (`~1.2 m` air gap ahead of the `1.69 m` front display tip) |
+| **Left** | `+30°` to `+135°` | `1.85 m` (clears the `~1.73 m` LiDAR-to-swept-corner turning radius) |
+| **Right** | `-135°` to `-30°` | `1.85 m` |
+| **Rear** | `> +135°` or `< -135°` | `1.85 m` |
 
 ### Decision Logic & Safety Rules (`obstacle_avoidance_decision.py`)
 
-1. **Startup wait (`WAIT FOR SENSOR DATA`):** Never moves before receiving the first `/obstacle_status` message.
-2. **Stale sensor timeout (`SENSOR TIMEOUT - STOP`):** Stops immediately and resets active maneuvers if `/obstacle_status` stops arriving for `> 0.5 s` (or if simulation time resets).
-3. **Forward driving (`MOVE FORWARD`):** Drives forward at `0.75 m/s` whenever `front == 'CLEAR'`.
-4. **Smart turning (`TURN LEFT` / `TURN RIGHT`):** When the front is blocked:
-   - If both Left and Right are `CLEAR`, turns toward whichever side has greater open distance (with a `0.25 m` tie-break margin).
-   - Turns at `1.05 rad/s` for at least `0.5 s` until `front == 'CLEAR'` and `front_distance >= 3.10 m` (hysteresis prevents double-turning).
-5. **Narrow dead-end escape (`REVERSE`):** If Front, Left, and Right are all blocked (or if `max_turn_duration` of `6.0 s` expires in a tight corner) and `rear == 'CLEAR'` with `rear_distance >= 1.90 m`:
+1. **Startup wait (`WAIT FOR SENSOR DATA`):** Never moves before receiving the first valid `/obstacle_status` message.
+2. **Stale sensor timeout & clock reset (`SENSOR TIMEOUT - STOP`):** Stops immediately and resets active maneuvers if `/obstacle_status` stops arriving for `> 0.5 s`. If simulation time jumps backward, clears `last_sensor_update` so a fresh post-reset scan is required before resuming.
+3. **Input sanitization:** Any unrecognized status string, `UNKNOWN` status, `NaN`/`inf`, or non-positive distance is sanitized to `UNKNOWN` and never assumed safe.
+4. **Forward driving (`MOVE FORWARD`):** Drives forward at `0.75 m/s` whenever `front == 'CLEAR'`.
+5. **Active-turn safety & smart turning (`TURN LEFT` / `TURN RIGHT`):** When the front is blocked:
+   - Only considers sides that are `CLEAR` **and** have distance `>= min_turn_side_clearance` (`2.00 m`).
+   - If both sides are safely clear, turns toward whichever side has greater open distance (with a `0.25 m` tie-break margin).
+   - Continuously monitors the chosen turning side during an active turn; if it becomes blocked, `UNKNOWN`, or drops below `turn_side_abort_distance` (`1.75 m`), aborts to `STOP`, waits `turn_cooldown` (`0.5 s`) to avoid oscillation, and re-evaluates.
+   - Turns at `1.05 rad/s` for at least `0.5 s` until `front == 'CLEAR'` and `front_distance >= 3.20 m`.
+6. **Narrow dead-end escape (`REVERSE`):** If Front, Left, and Right are all unsafe (or if `max_turn_duration` of `6.0 s` expires in a tight corner) and `rear == 'CLEAR'` with `rear_distance >= 1.90 m`:
    - Reverses at `-0.50 m/s` for at least `1.5 s` until Left or Right opens to `>= 2.00 m`, then turns out toward the open side.
-   - Immediately aborts to `STOP` if anything comes within `1.90 m` behind the robot.
-6. **Fail-safe stop (`STOP`):** Stops if all four directions are blocked or unknown, and sends a zero-velocity stop command on shutdown (backed up by the controller's `0.5 s` `cmd_vel_timeout`).
+   - Immediately aborts to `STOP` if anything behind becomes unsafe (`< 1.90 m` or `UNKNOWN`).
+   - Caps reverse duration at `max_reverse_duration` (`5.0 s`) and stops without entering an endless reverse loop if no escape opens.
+7. **Fail-safe stop & shutdown brake (`STOP`):** Stops whenever safe motion cannot be guaranteed. Disables `rclpy`'s default SIGINT context teardown (`SignalHandlerOptions.NO`) so pressing `Ctrl+C` actively publishes a final zero-velocity `TwistStamped` stop command before exiting (backed up by `diff_drive_base_controller`'s `0.5 s` `cmd_vel_timeout`).
+8. **Strict parameter validation:** Both nodes validate all ROS 2 parameters on startup and raise `ValueError` with a clear message if any threshold, speed, duration, or angle is invalid.
 
 ### Tunable ROS 2 Parameters
 
 **`directional_obstacle_detector.py`:**
 
-| Parameter | Default | Description |
+| Parameter | Default | Validation / Description |
 |---|---|---|
-| `front_threshold` | `2.8` m | Front obstacle detection distance |
-| `side_threshold` | `1.6` m | Left, Right, and Rear obstacle detection distance |
-| `front_angle_deg` | `30.0` deg | Half-angle of the front detection cone (`±30°`) |
+| `front_threshold` | `2.9` m | Must be `> 0`; front obstacle detection distance |
+| `side_threshold` | `1.85` m | Must be `> 0`; Left, Right, and Rear obstacle detection distance |
+| `front_angle_deg` | `30.0` deg | Must be in `(0, 135)`; half-angle of the front cone (`±30°`) |
 
 **`obstacle_avoidance_decision.py`:**
 
-| Parameter | Default | Description |
+| Parameter | Default | Validation / Description |
 |---|---|---|
 | `enable_movement` | `False` | Safety gate: `False` = log-only, `True` = publish `cmd_vel` |
-| `linear_speed` | `0.75` m/s | Forward driving speed |
-| `reverse_speed` | `-0.50` m/s | Reverse escape speed |
-| `turn_speed` | `1.05` rad/s | In-place turning speed |
-| `front_clearance_distance` | `3.1` m | Minimum front distance required to end a turn |
-| `minimum_turn_duration` | `0.5` s | Minimum time spent in a turn |
-| `max_turn_duration` | `6.0` s | Maximum turn time before triggering reverse/stop recovery |
-| `rear_safety_distance` | `1.9` m | Minimum rear clearance required to start/continue reversing |
-| `reverse_exit_side_clearance` | `2.0` m | Side clearance needed to exit reverse and turn out |
-| `minimum_reverse_duration` | `1.5` s | Minimum reverse time to avoid dead-end ping-pong |
-| `max_reverse_duration` | `5.0` s | Maximum reverse duration safety cap |
-| `sensor_timeout` | `0.5` s | Max age of `/obstacle_status` before stopping |
-| `turn_cooldown` | `0.5` s | Brief pause after aborted maneuvers to prevent oscillation |
-| `side_preference_margin` | `0.25` m | Distance margin when choosing right over left |
+| `linear_speed` | `0.75` m/s | Must be `> 0`; forward driving speed |
+| `reverse_speed` | `-0.50` m/s | Must be `< 0`; reverse escape speed |
+| `turn_speed` | `1.05` rad/s | Must be `> 0`; in-place turning speed |
+| `front_clearance_distance` | `3.2` m | Must be `> 0`; minimum front distance required to end a turn |
+| `min_turn_side_clearance` | `2.0` m | Must be `> 0`; minimum side distance required to start turning toward that side |
+| `turn_side_abort_distance` | `1.75` m | Must be `> 0` and `<= min_turn_side_clearance`; active-turn side abort threshold |
+| `minimum_turn_duration` | `0.5` s | Must be `> 0`; minimum time spent in a turn |
+| `max_turn_duration` | `6.0` s | Must be `>= minimum_turn_duration`; max turn time before reverse/stop recovery |
+| `rear_safety_distance` | `1.9` m | Must be `> 0`; minimum rear clearance required to start/continue reversing |
+| `reverse_exit_side_clearance` | `2.0` m | Must be `> 0`; side clearance needed to exit reverse and turn out |
+| `minimum_reverse_duration` | `1.5` s | Must be `> 0`; minimum reverse time to avoid dead-end ping-pong |
+| `max_reverse_duration` | `5.0` s | Must be `>= minimum_reverse_duration`; max reverse duration safety cap |
+| `sensor_timeout` | `0.5` s | Must be `> 0`; max age of `/obstacle_status` before stopping |
+| `turn_cooldown` | `0.5` s | Must be `>= 0`; pause after aborted maneuvers to prevent oscillation |
+| `side_preference_margin` | `0.25` m | Must be `>= 0`; distance margin when choosing right over left |
 
 Parameters can be overridden at runtime without editing code, for example:
 
@@ -368,7 +379,27 @@ ros2 run robot_gazebo obstacle_avoidance_decision.py \
 
 ---
 
-## 10. Useful Debugging Commands
+## 10. Running Automated Tests
+
+Unit and ROS 2 node integration tests are registered with `ament_cmake_pytest` and run **without** requiring Gazebo:
+
+```bash
+cd ~/ROS_Projects/differential_drive_ws
+source /opt/ros/jazzy/setup.bash
+colcon build --packages-up-to robot_gazebo
+source install/setup.bash
+colcon test --packages-select robot_gazebo --event-handlers console_direct+
+colcon test-result --verbose
+```
+
+Test suites included under `src/robot_gazebo/test/`:
+- `test_directional_obstacle_detector.py` — sector boundaries, `+inf` handling, `NaN`/`-inf`/out-of-range filtering, empty scans, and parameter validation.
+- `test_obstacle_avoidance_decision.py` — all core safety scenarios (forward, left/right turning, wider-side preference, active-turn side abort + anti-oscillation cooldown, full dead-end reverse recovery, rear-blocked abort, sensor timeout & clock reset, `UNKNOWN`/malformed inputs, max turn/reverse caps, shutdown zero-velocity stop, and parameter validation).
+- `test_detector_decision_integration.py` — live `rclpy` node-to-node integration (`/scan` → `/obstacle_status` → `/diff_drive_base_controller/cmd_vel` + shutdown stop).
+
+---
+
+## 11. Useful Debugging & Troubleshooting
 
 Check active `ros2_control` controllers:
 ```bash
@@ -401,7 +432,7 @@ gz service -s /world/empty/set_pose \
   --req 'name: "distance_robot", position: {x: 12.3, y: 4.5, z: 0.65}, orientation: {x: 0, y: 0, z: 0, w: 1}'
 ```
 
-Clean up any leftover Gazebo server processes if a previous launch did not exit cleanly:
+Clean up any leftover Gazebo server processes if a previous launch did not exit cleanly (prevents stale worlds or flickering `/clock` timeouts):
 ```bash
 pkill -9 -f "[g]z sim"
 pkill -f "[r]os_gz_bridge"
@@ -411,28 +442,28 @@ pkill -f "[r]viz2"
 
 ---
 
-## 11. Screenshots & Demo
+## 12. Current Limitations & Future Roadmap
 
-> Add screenshots or GIFs of your Gazebo robot, RViz2 LaserScan view, and autonomous obstacle-course run here (for example under a `docs/images/` folder).
+### Current Limitations
+- **Reactive navigation only:** The robot reacts to immediate 2D LiDAR scans without global mapping, localization, or goal-based path planning yet.
+- **2D planar sensing (`z ≈ 1.0 m`):** Low curbs, steps, or overhead overhangs outside the LiDAR scan plane are not detected.
+- **Large turning footprint:** With a `2.74 m × 1.74 m` footprint (`~3.16 m` turning circle), tight alleys narrower than `~3.5 m` require reverse-and-turn recovery rather than spinning in place.
+- **VM graphics overhead:** Running Gazebo GUI + RViz2 simultaneously without 3D hardware acceleration can reduce Gazebo's Real Time Factor; pass `use_rviz:=false` and use `obstacle_course.sdf` for smoother performance in VMs.
 
-<!--
-![Gazebo Obstacle Course](docs/images/gazebo_obstacle_course.png)
-![RViz2 LiDAR Visualization](docs/images/rviz_lidar_scan.png)
--->
-
----
-
-## 12. Project Roadmap
-
+### Implemented
 - [x] Four-wheel differential-drive URDF model (visual, collision, inertial)
 - [x] Gazebo Harmonic simulation & `gz_ros2_control` integration
 - [x] Odometry, joint states, TF tree, and RViz2 visualization
 - [x] 360° GPU LiDAR integration & `ros_gz_bridge` setup
 - [x] Custom `robot_interfaces/msg/ObstacleStatus` interface
-- [x] Directional obstacle detector (`directional_obstacle_detector.py`)
-- [x] Safe parameter-gated autonomous obstacle avoidance (`obstacle_avoidance_decision.py`)
-- [x] Sensor timeout fail-safe & `-0.50 m/s` narrow dead-end reverse recovery
+- [x] Directional obstacle detector with standardized `OBSTACLE` / `CLEAR` / `UNKNOWN` statuses
+- [x] Safe parameter-gated autonomous obstacle avoidance with active-turn safety, timeout handling, parameter validation, and `-0.50 m/s` dead-end reverse recovery
+- [x] Automated unit & ROS 2 integration test suite (`colcon test`)
 - [x] Lightweight static obstacle course world (`obstacle_course.sdf`)
-- [ ] SLAM (Simultaneous Localization and Mapping)
-- [ ] Autonomous navigation with Nav2
-- [ ] Physical hardware deployment with ESP32 & micro-ROS
+
+### Planned Next Milestones
+- [ ] SLAM Toolbox integration & mapping the Gazebo environment
+- [ ] Saving and loading 2D occupancy grid maps
+- [ ] Localization using AMCL
+- [ ] Nav2 integration & goal-based autonomous navigation
+- [ ] Physical robot deployment using ESP32 & micro-ROS
