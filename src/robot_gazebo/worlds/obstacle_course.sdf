@@ -1,0 +1,165 @@
+<?xml version="1.0" ?>
+<sdf version="1.6">
+  <!-- Keep world name="empty" so bridge.yaml (/world/empty/clock) and spawn_robot work unchanged. -->
+  <world name="empty">
+    <physics name="1ms" type="ignored">
+      <max_step_size>0.001</max_step_size>
+      <real_time_factor>1.0</real_time_factor>
+    </physics>
+
+    <plugin
+      filename="gz-sim-physics-system"
+      name="gz::sim::systems::Physics">
+    </plugin>
+    <plugin
+      filename="gz-sim-user-commands-system"
+      name="gz::sim::systems::UserCommands">
+    </plugin>
+    <plugin
+      filename="gz-sim-scene-broadcaster-system"
+      name="gz::sim::systems::SceneBroadcaster">
+    </plugin>
+    <plugin
+      filename="gz-sim-contact-system"
+      name="gz::sim::systems::Contact">
+    </plugin>
+    <plugin
+      filename="gz-sim-sensors-system"
+      name="gz::sim::systems::Sensors">
+      <render_engine>ogre2</render_engine>
+    </plugin>
+
+    <!-- Shadows disabled for much smoother software-rendered performance in VMs. -->
+    <light type="directional" name="sun">
+      <cast_shadows>false</cast_shadows>
+      <pose>0 0 10 0 0 0</pose>
+      <diffuse>0.85 0.85 0.85 1</diffuse>
+      <specular>0.2 0.2 0.2 1</specular>
+      <attenuation>
+        <range>1000</range>
+        <constant>0.9</constant>
+        <linear>0.01</linear>
+        <quadratic>0.001</quadratic>
+      </attenuation>
+      <direction>-0.5 0.1 -0.9</direction>
+    </light>
+
+    <model name="ground_plane">
+      <static>true</static>
+      <link name="link">
+        <collision name="collision">
+          <geometry>
+            <plane>
+              <normal>0 0 1</normal>
+              <size>100 100</size>
+            </plane>
+          </geometry>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <plane>
+              <normal>0 0 1</normal>
+              <size>100 100</size>
+            </plane>
+          </geometry>
+          <material>
+            <ambient>0.8 0.8 0.8 1</ambient>
+            <diffuse>0.8 0.8 0.8 1</diffuse>
+            <specular>0.4 0.4 0.4 1</specular>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Lightweight static obstacle course (all walls 1.5 m tall so the ~1.0 m LiDAR sees them cleanly). -->
+    <model name="obstacle_course">
+      <static>true</static>
+
+      <!-- Outer arena boundary (22 m x 18 m) -->
+      <link name="wall_north">
+        <pose>4.0 9.0 0.75 0 0 0</pose>
+        <collision name="c"><geometry><box><size>22.0 0.3 1.5</size></box></geometry></collision>
+        <visual name="v">
+          <geometry><box><size>22.0 0.3 1.5</size></box></geometry>
+          <material><ambient>0.35 0.38 0.42 1</ambient><diffuse>0.35 0.38 0.42 1</diffuse></material>
+        </visual>
+      </link>
+
+      <link name="wall_south">
+        <pose>4.0 -9.0 0.75 0 0 0</pose>
+        <collision name="c"><geometry><box><size>22.0 0.3 1.5</size></box></geometry></collision>
+        <visual name="v">
+          <geometry><box><size>22.0 0.3 1.5</size></box></geometry>
+          <material><ambient>0.35 0.38 0.42 1</ambient><diffuse>0.35 0.38 0.42 1</diffuse></material>
+        </visual>
+      </link>
+
+      <link name="wall_east">
+        <pose>15.0 0.0 0.75 0 0 0</pose>
+        <collision name="c"><geometry><box><size>0.3 18.0 1.5</size></box></geometry></collision>
+        <visual name="v">
+          <geometry><box><size>0.3 18.0 1.5</size></box></geometry>
+          <material><ambient>0.35 0.38 0.42 1</ambient><diffuse>0.35 0.38 0.42 1</diffuse></material>
+        </visual>
+      </link>
+
+      <link name="wall_west">
+        <pose>-7.0 0.0 0.75 0 0 0</pose>
+        <collision name="c"><geometry><box><size>0.3 18.0 1.5</size></box></geometry></collision>
+        <visual name="v">
+          <geometry><box><size>0.3 18.0 1.5</size></box></geometry>
+          <material><ambient>0.35 0.38 0.42 1</ambient><diffuse>0.35 0.38 0.42 1</diffuse></material>
+        </visual>
+      </link>
+
+      <!-- Left guide wall near spawn: prompts the robot to turn RIGHT at the first wall -->
+      <link name="guide_wall_left">
+        <pose>2.0 2.8 0.75 0 0 0</pose>
+        <collision name="c"><geometry><box><size>6.0 0.3 1.5</size></box></geometry></collision>
+        <visual name="v">
+          <geometry><box><size>6.0 0.3 1.5</size></box></geometry>
+          <material><ambient>0.80 0.35 0.20 1</ambient><diffuse>0.80 0.35 0.20 1</diffuse></material>
+        </visual>
+      </link>
+
+      <!-- First front wall ahead of spawn (at x=7.0 m) -->
+      <link name="front_turn_wall">
+        <pose>7.0 1.0 0.75 0 0 0</pose>
+        <collision name="c"><geometry><box><size>0.3 7.0 1.5</size></box></geometry></collision>
+        <visual name="v">
+          <geometry><box><size>0.3 7.0 1.5</size></box></geometry>
+          <material><ambient>0.80 0.35 0.20 1</ambient><diffuse>0.80 0.35 0.20 1</diffuse></material>
+        </visual>
+      </link>
+
+      <!-- Center island obstacle -->
+      <link name="center_pillar">
+        <pose>9.5 -5.0 0.75 0 0 0</pose>
+        <collision name="c"><geometry><box><size>1.6 1.6 1.5</size></box></geometry></collision>
+        <visual name="v">
+          <geometry><box><size>1.6 1.6 1.5</size></box></geometry>
+          <material><ambient>0.20 0.60 0.45 1</ambient><diffuse>0.20 0.60 0.45 1</diffuse></material>
+        </visual>
+      </link>
+
+      <!-- Narrow 3.0 m dead-end pocket (tests -0.50 m/s reverse-and-turn escape) -->
+      <link name="deadend_wall_south">
+        <pose>12.5 3.0 0.75 0 0 0</pose>
+        <collision name="c"><geometry><box><size>4.7 0.3 1.5</size></box></geometry></collision>
+        <visual name="v">
+          <geometry><box><size>4.7 0.3 1.5</size></box></geometry>
+          <material><ambient>0.75 0.20 0.25 1</ambient><diffuse>0.75 0.20 0.25 1</diffuse></material>
+        </visual>
+      </link>
+
+      <link name="deadend_wall_north">
+        <pose>12.5 6.0 0.75 0 0 0</pose>
+        <collision name="c"><geometry><box><size>4.7 0.3 1.5</size></box></geometry></collision>
+        <visual name="v">
+          <geometry><box><size>4.7 0.3 1.5</size></box></geometry>
+          <material><ambient>0.75 0.20 0.25 1</ambient><diffuse>0.75 0.20 0.25 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+  </world>
+</sdf>

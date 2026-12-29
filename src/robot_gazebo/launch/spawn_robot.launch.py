@@ -5,11 +5,14 @@ from ament_index_python.packages import get_package_share_directory
 
 from launch import LaunchDescription
 from launch.actions import (
+    DeclareLaunchArgument,
     RegisterEventHandler,
     IncludeLaunchDescription
 )
+from launch.conditions import IfCondition
 from launch.event_handlers import OnProcessExit
 from launch.launch_description_sources import PythonLaunchDescriptionSource
+from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import Node
 
 
@@ -19,12 +22,27 @@ def generate_launch_description():
     # 1. Locate package files
     # --------------------------------------------------
 
+    world_arg = DeclareLaunchArgument(
+        'world',
+        default_value='empty_with_sensors.sdf',
+        description='World SDF filename inside robot_gazebo/worlds/'
+    )
+
+    use_rviz_arg = DeclareLaunchArgument(
+        'use_rviz',
+        default_value='true',
+        description='Set to false to disable RViz2 and save CPU in VMs'
+    )
+
     package_path = Path(__file__).parent.parent
 
     urdf_path = package_path / 'urdf' / 'robot.urdf'
     config_path = package_path / 'config' / 'diff_drive_controller.yaml'
     bridge_config_path = package_path / 'config' / 'bridge.yaml'
-    world_path = package_path / 'worlds' / 'empty_with_sensors.sdf'
+    world_path = PathJoinSubstitution([
+        str(package_path / 'worlds'),
+        LaunchConfiguration('world')
+    ])
     rviz_config_path = package_path / 'rviz' / 'robot.rviz'
 
     gazebo_launch_path = (
@@ -43,7 +61,7 @@ def generate_launch_description():
             str(gazebo_launch_path)
         ),
         launch_arguments={
-            'gz_args': ['-r ', str(world_path)]
+            'gz_args': ['-r ', world_path]
         }.items()
     )
 
@@ -95,14 +113,15 @@ def generate_launch_description():
     # --------------------------------------------------
     
     rviz = Node(
-    package='rviz2',
-    executable='rviz2',
-    name='rviz2',
-    arguments=['-d', str(rviz_config_path)],
-    parameters=[
-        {'use_sim_time': True}
-    ],
-    output='screen'
+        package='rviz2',
+        executable='rviz2',
+        name='rviz2',
+        arguments=['-d', str(rviz_config_path)],
+        parameters=[
+            {'use_sim_time': True}
+        ],
+        condition=IfCondition(LaunchConfiguration('use_rviz')),
+        output='screen'
     )
     
     # --------------------------------------------------
@@ -282,6 +301,10 @@ def generate_launch_description():
     # --------------------------------------------------
 
     return LaunchDescription([
+
+        # Launch arguments
+        world_arg,
+        use_rviz_arg,
 
         # Start Gazebo and supporting ROS nodes
         gazebo,
