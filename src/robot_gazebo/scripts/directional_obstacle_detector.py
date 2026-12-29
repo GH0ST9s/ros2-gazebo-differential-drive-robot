@@ -13,7 +13,21 @@ class DirectionalObstacleDetector(Node):
     def __init__(self):
         super().__init__('directional_obstacle_detector')
 
-        self.threshold = 2.0
+        self.declare_parameter('front_threshold', 2.5)
+        self.declare_parameter('side_threshold', 1.6)
+        self.declare_parameter('front_angle_deg', 30.0)
+
+        self.front_threshold = float(
+            self.get_parameter('front_threshold').value
+        )
+        self.side_threshold = float(
+            self.get_parameter('side_threshold').value
+        )
+        self.front_angle_deg = float(
+            self.get_parameter('front_angle_deg').value
+        )
+        self.front_angle = math.radians(self.front_angle_deg)
+
         self.publisher = self.create_publisher(
             ObstacleStatus,
             '/obstacle_status',
@@ -30,7 +44,10 @@ class DirectionalObstacleDetector(Node):
         )
 
         self.get_logger().info(
-            'Directional obstacle detector started.'
+            'Directional obstacle detector started '
+            f'(front_threshold={self.front_threshold:.2f} m, '
+            f'side_threshold={self.side_threshold:.2f} m, '
+            f'front_angle=+/-{self.front_angle_deg:.0f} deg).'
         )
 
     
@@ -61,25 +78,31 @@ class DirectionalObstacleDetector(Node):
             if not (msg.range_min <= distance <= msg.range_max):
                 continue
 
-            if -math.radians(45) <= angle <= math.radians(45):
+            if -self.front_angle <= angle <= self.front_angle:
                 sectors['front'].append(distance)
 
-            elif math.radians(45) < angle <= math.radians(135):
+            elif self.front_angle < angle <= math.radians(135):
                 sectors['left'].append(distance)
 
             elif angle > math.radians(135) or angle < -math.radians(135):
                 sectors['rear'].append(distance)
 
-            elif -math.radians(135) <= angle < -math.radians(45):
+            elif -math.radians(135) <= angle < -self.front_angle:
                 sectors['right'].append(distance)
 
         for direction, distances in sectors.items():
+
+            sector_threshold = (
+                self.front_threshold
+                if direction == 'front'
+                else self.side_threshold
+            )
 
             if distances:
 
                 minimum_distance = min(distances)
 
-                if minimum_distance <= self.threshold:
+                if minimum_distance <= sector_threshold:
                     current_status = 'OBSTACLE DETECTED'
                 else:
                     current_status = 'CLEAR'
