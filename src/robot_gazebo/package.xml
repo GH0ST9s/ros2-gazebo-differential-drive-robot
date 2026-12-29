@@ -3,9 +3,9 @@
 <package format="3">
   <name>robot_gazebo</name>
   <version>0.0.0</version>
-  <description>TODO: Package description</description>
+  <description>Gazebo Harmonic simulation, LiDAR obstacle detection, and safe obstacle-avoidance control for a four-wheel differential-drive robot.</description>
   <maintainer email="sushanstha523@gmail.com">ghost</maintainer>
-  <license>TODO: License declaration</license>
+  <license>Apache-2.0</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
 
@@ -26,6 +26,7 @@
   <exec_depend>joint_state_broadcaster</exec_depend>
   <exec_depend>ros_gz_bridge</exec_depend>
   <exec_depend>rviz2</exec_depend>
+  <test_depend>ament_cmake_pytest</test_depend>
   <test_depend>ament_lint_auto</test_depend>
   <test_depend>ament_lint_common</test_depend>
 

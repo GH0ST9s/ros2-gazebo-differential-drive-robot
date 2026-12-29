@@ -132,6 +132,9 @@ def generate_launch_description():
         package='robot_gazebo',
         executable='directional_obstacle_detector.py',
         name='directional_obstacle_detector',
+        parameters=[
+            {'use_sim_time': True}
+        ],
         output='screen'
     )
     

@@ -11,10 +11,32 @@ install(
 
 install(
   PROGRAMS
-	scripts/wait_for_clock.py
-        scripts/directional_obstacle_detector.py
-        scripts/obstacle_avoidance_decision.py
+    scripts/wait_for_clock.py
+    scripts/directional_obstacle_detector.py
+    scripts/obstacle_avoidance_decision.py
   DESTINATION lib/${PROJECT_NAME}
 )
+
+if(BUILD_TESTING)
+  find_package(ament_cmake_pytest REQUIRED)
+
+  ament_add_pytest_test(
+    test_directional_obstacle_detector
+    test/test_directional_obstacle_detector.py
+    TIMEOUT 30
+  )
+
+  ament_add_pytest_test(
+    test_obstacle_avoidance_decision
+    test/test_obstacle_avoidance_decision.py
+    TIMEOUT 30
+  )
+
+  ament_add_pytest_test(
+    test_detector_decision_integration
+    test/test_detector_decision_integration.py
+    TIMEOUT 30
+  )
+endif()
 
 ament_package()

@@ -1,16 +1,25 @@
 #!/usr/bin/env python3
 
+import math
+
 import rclpy
 from rclpy.node import Node
+from rclpy.signals import SignalHandlerOptions
 
 from geometry_msgs.msg import TwistStamped
 from robot_interfaces.msg import ObstacleStatus
 
 
+STATUS_OBSTACLE = 'OBSTACLE'
+STATUS_CLEAR = 'CLEAR'
+STATUS_UNKNOWN = 'UNKNOWN'
+VALID_STATUSES = {STATUS_OBSTACLE, STATUS_CLEAR, STATUS_UNKNOWN}
+
+
 class ObstacleAvoidanceDecision(Node):
 
-    def __init__(self):
-        super().__init__('obstacle_avoidance_decision')
+    def __init__(self, **kwargs):
+        super().__init__('obstacle_avoidance_decision', **kwargs)
 
         self.declare_parameter('enable_movement', False)
         self.declare_parameter('linear_speed', 0.75)
@@ -19,7 +28,9 @@ class ObstacleAvoidanceDecision(Node):
         self.declare_parameter('sensor_timeout', 0.5)
         self.declare_parameter('minimum_turn_duration', 0.5)
         self.declare_parameter('max_turn_duration', 6.0)
-        self.declare_parameter('front_clearance_distance', 3.1)
+        self.declare_parameter('front_clearance_distance', 3.2)
+        self.declare_parameter('min_turn_side_clearance', 2.0)
+        self.declare_parameter('turn_side_abort_distance', 1.75)
         self.declare_parameter('rear_safety_distance', 1.9)
         self.declare_parameter('reverse_exit_side_clearance', 2.0)
         self.declare_parameter('minimum_reverse_duration', 1.5)
@@ -36,9 +47,9 @@ class ObstacleAvoidanceDecision(Node):
         self.turn_speed = float(
             self.get_parameter('turn_speed').value
         )
-        self.reverse_speed = -abs(float(
+        self.reverse_speed = float(
             self.get_parameter('reverse_speed').value
-        ))
+        )
         self.sensor_timeout = float(
             self.get_parameter('sensor_timeout').value
         )
@@ -50,6 +61,12 @@ class ObstacleAvoidanceDecision(Node):
         )
         self.front_clearance_distance = float(
             self.get_parameter('front_clearance_distance').value
+        )
+        self.min_turn_side_clearance = float(
+            self.get_parameter('min_turn_side_clearance').value
+        )
+        self.turn_side_abort_distance = float(
+            self.get_parameter('turn_side_abort_distance').value
         )
         self.rear_safety_distance = float(
             self.get_parameter('rear_safety_distance').value
@@ -70,6 +87,8 @@ class ObstacleAvoidanceDecision(Node):
             self.get_parameter('side_preference_margin').value
         )
 
+        self._validate_parameters()
+
         self.subscription = self.create_subscription(
             ObstacleStatus,
             '/obstacle_status',
@@ -85,15 +104,15 @@ class ObstacleAvoidanceDecision(Node):
                 10
             )
 
-        self.front_status = 'NO OBJECT DETECTED'
-        self.left_status = 'NO OBJECT DETECTED'
-        self.rear_status = 'NO OBJECT DETECTED'
-        self.right_status = 'NO OBJECT DETECTED'
+        self.front_status = STATUS_UNKNOWN
+        self.left_status = STATUS_UNKNOWN
+        self.rear_status = STATUS_UNKNOWN
+        self.right_status = STATUS_UNKNOWN
 
-        self.front_distance = float('inf')
-        self.left_distance = float('inf')
-        self.rear_distance = float('inf')
-        self.right_distance = float('inf')
+        self.front_distance = float('nan')
+        self.left_distance = float('nan')
+        self.rear_distance = float('nan')
+        self.right_distance = float('nan')
 
         self.last_sensor_update = None
         self.last_decision = None
@@ -104,6 +123,7 @@ class ObstacleAvoidanceDecision(Node):
         self.turn_abort_time = None
         self.reversing = False
         self.reverse_start_time = None
+        self.reverse_exhausted = False
 
         self.timer = self.create_timer(
             0.1,
@@ -129,17 +149,84 @@ class ObstacleAvoidanceDecision(Node):
                 '(log-only mode; movement disabled).'
             )
 
+    def _validate_parameters(self):
+        positive_params = {
+            'linear_speed': self.linear_speed,
+            'turn_speed': self.turn_speed,
+            'sensor_timeout': self.sensor_timeout,
+            'minimum_turn_duration': self.minimum_turn_duration,
+            'max_turn_duration': self.max_turn_duration,
+            'front_clearance_distance': self.front_clearance_distance,
+            'min_turn_side_clearance': self.min_turn_side_clearance,
+            'turn_side_abort_distance': self.turn_side_abort_distance,
+            'rear_safety_distance': self.rear_safety_distance,
+            'reverse_exit_side_clearance': self.reverse_exit_side_clearance,
+            'minimum_reverse_duration': self.minimum_reverse_duration,
+            'max_reverse_duration': self.max_reverse_duration,
+        }
+        for name, value in positive_params.items():
+            if not math.isfinite(value) or value <= 0.0:
+                raise ValueError(
+                    f'Invalid {name} ({value}): must be a finite number > 0.'
+                )
+
+        if not math.isfinite(self.reverse_speed) or self.reverse_speed >= 0.0:
+            raise ValueError(
+                f'Invalid reverse_speed ({self.reverse_speed}): must be a finite number < 0.'
+            )
+
+        non_negative_params = {
+            'turn_cooldown': self.turn_cooldown,
+            'side_preference_margin': self.side_preference_margin,
+        }
+        for name, value in non_negative_params.items():
+            if not math.isfinite(value) or value < 0.0:
+                raise ValueError(
+                    f'Invalid {name} ({value}): must be a finite number >= 0.'
+                )
+
+        if self.max_turn_duration < self.minimum_turn_duration:
+            raise ValueError(
+                f'max_turn_duration ({self.max_turn_duration}) must be >= '
+                f'minimum_turn_duration ({self.minimum_turn_duration}).'
+            )
+
+        if self.max_reverse_duration < self.minimum_reverse_duration:
+            raise ValueError(
+                f'max_reverse_duration ({self.max_reverse_duration}) must be >= '
+                f'minimum_reverse_duration ({self.minimum_reverse_duration}).'
+            )
+
+        if self.turn_side_abort_distance > self.min_turn_side_clearance:
+            raise ValueError(
+                f'turn_side_abort_distance ({self.turn_side_abort_distance}) must be <= '
+                f'min_turn_side_clearance ({self.min_turn_side_clearance}).'
+            )
+
+    @staticmethod
+    def _sanitize_sector(status, distance):
+        if status not in VALID_STATUSES or status == STATUS_UNKNOWN:
+            return STATUS_UNKNOWN, float('nan')
+
+        if not math.isfinite(distance) or distance <= 0.0:
+            return STATUS_UNKNOWN, float('nan')
+
+        return status, float(distance)
+
     def obstacle_callback(self, msg):
 
-        self.front_status = msg.front
-        self.left_status = msg.left
-        self.rear_status = msg.rear
-        self.right_status = msg.right
-
-        self.front_distance = msg.front_distance
-        self.left_distance = msg.left_distance
-        self.rear_distance = msg.rear_distance
-        self.right_distance = msg.right_distance
+        self.front_status, self.front_distance = self._sanitize_sector(
+            msg.front, msg.front_distance
+        )
+        self.left_status, self.left_distance = self._sanitize_sector(
+            msg.left, msg.left_distance
+        )
+        self.rear_status, self.rear_distance = self._sanitize_sector(
+            msg.rear, msg.rear_distance
+        )
+        self.right_status, self.right_distance = self._sanitize_sector(
+            msg.right, msg.right_distance
+        )
 
         self.last_sensor_update = self.get_clock().now()
 
@@ -151,11 +238,35 @@ class ObstacleAvoidanceDecision(Node):
         self.reversing = False
         self.reverse_start_time = None
 
-    def can_reverse(self):
+    @staticmethod
+    def _is_clear(status, distance, min_distance=0.0):
         return (
-            self.rear_status == 'CLEAR'
-            and self.rear_distance >= self.rear_safety_distance
+            status == STATUS_CLEAR
+            and math.isfinite(distance)
+            and distance >= min_distance
         )
+
+    def can_reverse(self):
+        return self._is_clear(
+            self.rear_status,
+            self.rear_distance,
+            self.rear_safety_distance
+        )
+
+    def _is_side_safe_for_active_turn(self, direction):
+        if direction == 'left':
+            return self._is_clear(
+                self.left_status,
+                self.left_distance,
+                self.turn_side_abort_distance
+            )
+        if direction == 'right':
+            return self._is_clear(
+                self.right_status,
+                self.right_distance,
+                self.turn_side_abort_distance
+            )
+        return False
 
     def start_reverse(self, now):
         self.reset_turn_state()
@@ -164,11 +275,19 @@ class ObstacleAvoidanceDecision(Node):
 
     def choose_turn_direction(self):
 
-        left_clear = self.left_status == 'CLEAR'
-        right_clear = self.right_status == 'CLEAR'
+        left_safe = self._is_clear(
+            self.left_status,
+            self.left_distance,
+            self.min_turn_side_clearance
+        )
+        right_safe = self._is_clear(
+            self.right_status,
+            self.right_distance,
+            self.min_turn_side_clearance
+        )
 
-        # When both sides are clear, prefer the side with more open space.
-        if left_clear and right_clear:
+        # When both sides are safely clear, prefer the side with more open space.
+        if left_safe and right_safe:
             if (
                 self.right_distance
                 > self.left_distance + self.side_preference_margin
@@ -176,34 +295,39 @@ class ObstacleAvoidanceDecision(Node):
                 return 'right'
             return 'left'
 
-        if left_clear:
+        if left_safe:
             return 'left'
 
-        if right_clear:
+        if right_safe:
             return 'right'
 
         return None
 
-    def decide_action(self):
+    def decide_action(self, now=None):
 
         # SAFETY CHECK 1: Wait until the first sensor message arrives.
         if self.last_sensor_update is None:
             return 'WAIT FOR SENSOR DATA'
 
         # SAFETY CHECK 2: Stop if sensor data becomes stale or clock resets.
-        now = self.get_clock().now()
+        if now is None:
+            now = self.get_clock().now()
         elapsed = (now - self.last_sensor_update).nanoseconds / 1e9
 
         if elapsed < 0.0 or elapsed > self.sensor_timeout:
             self.reset_turn_state()
             self.reset_reverse_state()
             self.turn_abort_time = None
+            self.reverse_exhausted = False
+            if elapsed < 0.0:
+                # Clock jumped backward (e.g. sim reset): require a fresh scan.
+                self.last_sensor_update = None
             return 'SENSOR TIMEOUT - STOP'
 
         # STATE 1: Continue an active reverse-escape maneuver.
         if self.reversing:
 
-            # Immediately stop reversing if anything behind gets too close.
+            # Immediately stop reversing if anything behind gets too close or unknown.
             if not self.can_reverse():
                 self.reset_reverse_state()
                 self.turn_abort_time = now
@@ -211,13 +335,15 @@ class ObstacleAvoidanceDecision(Node):
 
             reverse_elapsed = (now - self.reverse_start_time).nanoseconds / 1e9
 
-            left_open = (
-                self.left_status == 'CLEAR'
-                and self.left_distance >= self.reverse_exit_side_clearance
+            left_open = self._is_clear(
+                self.left_status,
+                self.left_distance,
+                self.reverse_exit_side_clearance
             )
-            right_open = (
-                self.right_status == 'CLEAR'
-                and self.right_distance >= self.reverse_exit_side_clearance
+            right_open = self._is_clear(
+                self.right_status,
+                self.right_distance,
+                self.reverse_exit_side_clearance
             )
 
             # Exit reverse once backed out enough and a side has room to turn.
@@ -225,6 +351,7 @@ class ObstacleAvoidanceDecision(Node):
                 left_open or right_open
             ):
                 self.reset_reverse_state()
+                self.reverse_exhausted = False
                 direction = self.choose_turn_direction()
                 if direction == 'left':
                     self.turn_direction = 'left'
@@ -239,6 +366,7 @@ class ObstacleAvoidanceDecision(Node):
             # Safety cap so the robot does not reverse indefinitely.
             if reverse_elapsed >= self.max_reverse_duration:
                 self.reset_reverse_state()
+                self.reverse_exhausted = True
                 self.turn_abort_time = now
                 return 'STOP'
 
@@ -247,21 +375,31 @@ class ObstacleAvoidanceDecision(Node):
         # STATE 2: Continue an active turn.
         if self.turn_direction is not None:
 
+            # Continuously monitor the selected turning side for safety.
+            if not self._is_side_safe_for_active_turn(self.turn_direction):
+                self.reset_turn_state()
+                self.turn_abort_time = now
+                return 'STOP'
+
             turn_elapsed = (now - self.turn_start_time).nanoseconds / 1e9
 
             # End the turn only after the minimum duration and enough front clearance.
             if (
                 turn_elapsed >= self.minimum_turn_duration
-                and self.front_status == 'CLEAR'
-                and self.front_distance >= self.front_clearance_distance
+                and self._is_clear(
+                    self.front_status,
+                    self.front_distance,
+                    self.front_clearance_distance
+                )
             ):
                 self.reset_turn_state()
+                self.reverse_exhausted = False
                 return 'MOVE FORWARD'
 
             # If turning too long in a tight space, back out if rear is safe.
             if turn_elapsed >= self.max_turn_duration:
                 self.reset_turn_state()
-                if self.can_reverse():
+                if self.can_reverse() and not self.reverse_exhausted:
                     self.start_reverse(now)
                     return 'REVERSE'
                 self.turn_abort_time = now
@@ -273,8 +411,9 @@ class ObstacleAvoidanceDecision(Node):
             return 'TURN RIGHT'
 
         # STATE 3: No active turn or reverse.
-        if self.front_status == 'CLEAR':
+        if self._is_clear(self.front_status, self.front_distance):
             self.turn_abort_time = None
+            self.reverse_exhausted = False
             return 'MOVE FORWARD'
 
         # Pause briefly after an aborted maneuver to avoid rapid oscillation.
@@ -289,28 +428,30 @@ class ObstacleAvoidanceDecision(Node):
         if direction == 'left':
             self.turn_direction = 'left'
             self.turn_start_time = now
+            self.reverse_exhausted = False
             return 'TURN LEFT'
 
         if direction == 'right':
             self.turn_direction = 'right'
             self.turn_start_time = now
+            self.reverse_exhausted = False
             return 'TURN RIGHT'
 
         # Front, left, and right are all blocked: reverse out if rear is safe.
-        if self.can_reverse():
+        if self.can_reverse() and not self.reverse_exhausted:
             self.start_reverse(now)
             return 'REVERSE'
 
-        # Fail safe when all four directions are blocked or unknown.
+        # Fail safe when all four directions are blocked, unknown, or reverse exhausted.
         return 'STOP'
 
-    def publish_velocity(self, decision):
+    def build_velocity_command(self, decision, now=None):
 
-        if not self.enable_movement or self.publisher is None:
-            return
+        if now is None:
+            now = self.get_clock().now()
 
         cmd = TwistStamped()
-        cmd.header.stamp = self.get_clock().now().to_msg()
+        cmd.header.stamp = now.to_msg()
         cmd.header.frame_id = 'base_link'
 
         if decision == 'MOVE FORWARD':
@@ -329,24 +470,34 @@ class ObstacleAvoidanceDecision(Node):
             cmd.twist.linear.x = 0.0
             cmd.twist.angular.z = 0.0
 
+        return cmd
+
+    def publish_velocity(self, decision):
+
+        if not self.enable_movement or self.publisher is None:
+            return
+
+        cmd = self.build_velocity_command(decision)
         self.publisher.publish(cmd)
 
     def stop_robot(self):
 
         if not self.enable_movement or self.publisher is None:
-            return
+            return False
 
         if not rclpy.ok():
-            return
+            return False
 
         try:
-            cmd = TwistStamped()
-            cmd.header.stamp = self.get_clock().now().to_msg()
-            cmd.header.frame_id = 'base_link'
+            cmd = self.build_velocity_command('STOP')
             self.publisher.publish(cmd)
             self.get_logger().info('Published zero-velocity stop command.')
-        except Exception:
-            pass
+            return True
+        except Exception as exc:
+            self.get_logger().warn(
+                f'Failed to publish zero-velocity stop command: {exc}'
+            )
+            return False
 
     def control_loop(self):
 
@@ -371,7 +522,9 @@ class ObstacleAvoidanceDecision(Node):
 
 def main(args=None):
 
-    rclpy.init(args=args)
+    # Disable rclpy's default SIGINT shutdown so we can publish a final
+    # zero-velocity stop command cleanly before shutting down the context.
+    rclpy.init(args=args, signal_handler_options=SignalHandlerOptions.NO)
 
     node = ObstacleAvoidanceDecision()
 
@@ -391,3 +544,4 @@ def main(args=None):
 
 if __name__ == '__main__':
     main()
+
