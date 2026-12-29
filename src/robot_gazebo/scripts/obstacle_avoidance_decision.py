@@ -13,10 +13,10 @@ class ObstacleAvoidanceDecision(Node):
         super().__init__('obstacle_avoidance_decision')
 
         self.declare_parameter('enable_movement', False)
-        self.declare_parameter('linear_speed', 0.55)
-        self.declare_parameter('turn_speed', 0.85)
+        self.declare_parameter('linear_speed', 0.75)
+        self.declare_parameter('turn_speed', 1.05)
         self.declare_parameter('sensor_timeout', 0.5)
-        self.declare_parameter('minimum_turn_duration', 0.6)
+        self.declare_parameter('minimum_turn_duration', 0.5)
         self.declare_parameter('max_turn_duration', 6.0)
         self.declare_parameter('front_clearance_distance', 2.8)
         self.declare_parameter('turn_cooldown', 0.5)
