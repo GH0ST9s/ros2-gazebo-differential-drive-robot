@@ -18,7 +18,7 @@ class ObstacleAvoidanceDecision(Node):
         self.declare_parameter('sensor_timeout', 0.5)
         self.declare_parameter('minimum_turn_duration', 0.5)
         self.declare_parameter('max_turn_duration', 6.0)
-        self.declare_parameter('front_clearance_distance', 2.8)
+        self.declare_parameter('front_clearance_distance', 3.1)
         self.declare_parameter('turn_cooldown', 0.5)
         self.declare_parameter('side_preference_margin', 0.25)
 

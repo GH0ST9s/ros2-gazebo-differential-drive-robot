@@ -13,7 +13,7 @@ class DirectionalObstacleDetector(Node):
     def __init__(self):
         super().__init__('directional_obstacle_detector')
 
-        self.declare_parameter('front_threshold', 2.5)
+        self.declare_parameter('front_threshold', 2.8)
         self.declare_parameter('side_threshold', 1.6)
         self.declare_parameter('front_angle_deg', 30.0)
 
