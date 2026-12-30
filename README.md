@@ -403,8 +403,11 @@ colcon test-result --verbose
 - `test_detector_decision_integration.py` — deterministic `rclpy` node-to-node integration test (single scan publish → `/obstacle_status` → fresh `/diff_drive_base_controller/cmd_vel` across forward, right-turn, active-turn abort, and shutdown stop).
 
 ### Verification Scope
-- **Automated unit & node integration tests:** Run via `colcon test --packages-select robot_gazebo` without Gazebo (fast, deterministic logic and ROS 2 messaging checks).
-- **Not covered by `colcon test`:** Full Gazebo physics validation—such as real braking distances under wheel slip, skid-steer swept-turn clearance, and VM Real Time Factor behavior—must be measured directly in Gazebo.
+- **Automated unit & node integration tests:** Run via `colcon test --packages-select robot_gazebo` without Gazebo (`43` pytest cases: fast, deterministic logic and ROS 2 messaging checks on isolated `ROS_DOMAIN_ID=99`).
+- **Controlled Gazebo braking & wall-approach measurements (at `0.75 m/s` on flat ground in `empty_with_sensors.sdf`):**
+  - Explicit `0.0 m/s` braking (3 trials): **`0.018 m` avg** (`0.015–0.023 m`, `0.115 s` sim time).
+  - `cmd_vel_timeout = 0.5 s` coast + brake fallback (2 trials): **`0.356 m` avg** (`0.353–0.360 m`, `0.564 s` sim time).
+  - End-to-end wall approach (`front_threshold = 2.75 m` in `base_link` frame): triggered at `2.679 m`, forward overshoot after trigger **`0.068 m`**, leaving **`1.038 m`** physical air gap between the `display_screen` tip and the wall, and verified live `Published zero-velocity stop command.` on `SIGINT`.
 
 ---
 
@@ -455,7 +458,7 @@ pkill -f "[r]viz2"
 
 ### Current Limitations
 - **Skid-steer turning envelope & 4-sector approximation:** Transforming LiDAR rays to `base_link` (`0, 0`) makes the rigid-body swept radius uniform (`1.584 m` max front corner; `1.377 m` rear corners), and `min_turn_body_clearance` (`1.60 m`) + `turn_side_abort_distance` (`1.85 m`) add real margin. However, four-wheel skid steering still shifts the instantaneous center of rotation under tire slip, and 4 coarse sectors remain an approximation compared to full polygon costmap collision checking in Nav2.
-- **Mechanical braking distance is uncharacterized:** At `0.75 m/s`, worst-case sensing + control-loop latency (`10 Hz` LiDAR + `10 Hz` decision timer + `100 Hz` controller ≈ `0.21 s`) consumes `~0.16 m` before deceleration begins. Because `diff_drive_controller.yaml` configures no acceleration/deceleration limits, actual Gazebo mechanical braking distance depends on physics/friction/RTF and must be measured experimentally in Gazebo.
+- **Simulation-only braking characterization:** The `0.018 m` explicit braking and `0.068 m` wall-approach overshoot values above were measured in Gazebo Harmonic on flat ground (`diff_drive_controller.yaml` sets no acceleration/deceleration limits). Real physical hardware (ESP32 + motors) will have different inertia, tire traction, and braking curves and must be re-measured before hardware deployment.
 - **Reactive navigation only:** The robot reacts to immediate 2D LiDAR scans without global mapping, localization, or goal-based path planning yet.
 - **2D planar sensing (`z ≈ 1.0 m`):** Low curbs, steps, or overhead overhangs outside the LiDAR scan plane are not detected.
 - **VM graphics overhead:** Running Gazebo GUI + RViz2 simultaneously without 3D hardware acceleration can reduce Gazebo's Real Time Factor; pass `use_rviz:=false` and use `obstacle_course.sdf` for smoother performance in VMs.
