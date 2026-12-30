@@ -34,6 +34,12 @@ def generate_launch_description():
         description='Set to false to disable RViz2 and save CPU in VMs'
     )
 
+    rviz_config_arg = DeclareLaunchArgument(
+        'rviz_config',
+        default_value='robot.rviz',
+        description='RViz2 config filename inside robot_gazebo/rviz/ (e.g. robot.rviz or nav2.rviz)'
+    )
+
     package_path = Path(__file__).parent.parent
 
     urdf_path = package_path / 'urdf' / 'robot.urdf'
@@ -44,7 +50,10 @@ def generate_launch_description():
         str(package_path / 'worlds'),
         LaunchConfiguration('world')
     ])
-    rviz_config_path = package_path / 'rviz' / 'robot.rviz'
+    rviz_config_path = PathJoinSubstitution([
+        str(package_path / 'rviz'),
+        LaunchConfiguration('rviz_config')
+    ])
 
     gazebo_launch_path = (
         Path(get_package_share_directory('ros_gz_sim'))
@@ -132,7 +141,7 @@ def generate_launch_description():
         package='rviz2',
         executable='rviz2',
         name='rviz2',
-        arguments=['-d', str(rviz_config_path)],
+        arguments=['-d', rviz_config_path],
         parameters=[
             {'use_sim_time': True}
         ],
@@ -324,6 +333,7 @@ def generate_launch_description():
         # Launch arguments
         world_arg,
         use_rviz_arg,
+        rviz_config_arg,
 
         # Start Gazebo and supporting ROS nodes
         gazebo,
