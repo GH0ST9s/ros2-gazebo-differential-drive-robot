@@ -85,7 +85,7 @@ controller_server:
     progress_checker:
       plugin: "nav2_controller::SimpleProgressChecker"
       required_movement_radius: 0.5
-      movement_time_allowance: 15.0
+      movement_time_allowance: 20.0
 
     general_goal_checker:
       stateful: True
@@ -98,21 +98,21 @@ controller_server:
     FollowPath:
       plugin: "dwb_core::DWBLocalPlanner"
       debug_trajectory_details: False
-      min_vel_x: -0.35
+      min_vel_x: -0.55
       min_vel_y: 0.0
-      max_vel_x: 0.50
+      max_vel_x: 1.00
       max_vel_y: 0.0
-      max_vel_theta: 0.80
-      min_speed_xy: 0.0
-      max_speed_xy: 0.50
-      min_speed_theta: 0.0
-      acc_lim_x: 1.5
+      max_vel_theta: 1.20
+      min_speed_xy: 0.12
+      max_speed_xy: 1.00
+      min_speed_theta: 0.25
+      acc_lim_x: 2.0
       acc_lim_y: 0.0
-      acc_lim_theta: 2.0
-      decel_lim_x: -1.5
+      acc_lim_theta: 2.5
+      decel_lim_x: -2.0
       decel_lim_y: 0.0
-      decel_lim_theta: -2.0
-      vx_samples: 12
+      decel_lim_theta: -2.5
+      vx_samples: 15
       vy_samples: 1
       vtheta_samples: 20
       sim_time: 1.7
@@ -125,12 +125,12 @@ controller_server:
       stateful: True
       critics: ["RotateToGoal", "Oscillation", "ObstacleFootprint", "GoalAlign", "PathAlign", "PathDist", "GoalDist", "PreferForward"]
       ObstacleFootprint.scale: 0.02
-      PathAlign.scale: 32.0
-      PathAlign.forward_point_distance: 0.325
-      GoalAlign.scale: 24.0
-      GoalAlign.forward_point_distance: 0.325
-      PathDist.scale: 32.0
-      GoalDist.scale: 24.0
+      PathAlign.scale: 36.0
+      PathAlign.forward_point_distance: 0.65
+      GoalAlign.scale: 12.0
+      GoalAlign.forward_point_distance: 0.65
+      PathDist.scale: 40.0
+      GoalDist.scale: 16.0
       RotateToGoal.scale: 32.0
       RotateToGoal.slowing_factor: 5.0
       RotateToGoal.lookahead_time: -1.0
@@ -262,9 +262,9 @@ behavior_server:
     robot_base_frame: base_link
     transform_tolerance: 0.5
     simulate_ahead_time: 2.0
-    max_rotational_vel: 0.8
+    max_rotational_vel: 1.1
     min_rotational_vel: 0.3
-    rotational_acc_lim: 1.5
+    rotational_acc_lim: 2.2
 
 waypoint_follower:
   ros__parameters:
@@ -303,10 +303,10 @@ velocity_smoother:
     scale_velocities: False
     feedback: "OPEN_LOOP"
     enable_stamped_cmd_vel: true
-    max_velocity: [0.6, 0.0, 1.0]
-    min_velocity: [-0.4, 0.0, -1.0]
-    max_accel: [1.5, 0.0, 2.0]
-    max_decel: [-1.5, 0.0, -2.0]
+    max_velocity: [1.05, 0.0, 1.25]
+    min_velocity: [-0.60, 0.0, -1.25]
+    max_accel: [2.0, 0.0, 2.5]
+    max_decel: [-2.0, 0.0, -2.5]
     odom_topic: "/odometry/filtered"
     odom_duration: 0.1
     deadband_velocity: [0.0, 0.0, 0.0]
