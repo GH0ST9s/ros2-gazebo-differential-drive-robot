@@ -24,18 +24,21 @@ if(BUILD_TESTING)
     test_directional_obstacle_detector
     test/test_directional_obstacle_detector.py
     TIMEOUT 30
+    ENV ROS_DOMAIN_ID=99
   )
 
   ament_add_pytest_test(
     test_obstacle_avoidance_decision
     test/test_obstacle_avoidance_decision.py
     TIMEOUT 30
+    ENV ROS_DOMAIN_ID=99
   )
 
   ament_add_pytest_test(
     test_detector_decision_integration
     test/test_detector_decision_integration.py
     TIMEOUT 30
+    ENV ROS_DOMAIN_ID=99
   )
 endif()
 

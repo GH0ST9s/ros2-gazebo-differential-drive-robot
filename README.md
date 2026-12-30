@@ -316,8 +316,8 @@ ros2 run robot_gazebo obstacle_avoidance_decision.py \
 
 | Sector | Angular Range (default `front_angle_deg = 30.0`) | Default Threshold |
 |---|---|---|
-| **Front** | `-30°` to `+30°` | `2.90 m` (`~1.2 m` air gap ahead of the `1.69 m` front display tip) |
-| **Left** | `+30°` to `+135°` | `1.85 m` (clears the `~1.73 m` LiDAR-to-swept-corner turning radius) |
+| **Front** | `-30°` to `+30°` | `2.90 m` (`~1.21 m` static geometric gap ahead of the `1.69 m` front display tip) |
+| **Left** | `+30°` to `+135°` | `1.85 m` (measured from `lidar_link`; see [Current Limitations](#12-current-limitations--future-roadmap)) |
 | **Right** | `-135°` to `-30°` | `1.85 m` |
 | **Rear** | `> +135°` or `< -135°` | `1.85 m` |
 
@@ -392,10 +392,14 @@ colcon test --packages-select robot_gazebo --event-handlers console_direct+
 colcon test-result --verbose
 ```
 
-Test suites included under `src/robot_gazebo/test/`:
-- `test_directional_obstacle_detector.py` — sector boundaries, `+inf` handling, `NaN`/`-inf`/out-of-range filtering, empty scans, and parameter validation.
-- `test_obstacle_avoidance_decision.py` — all core safety scenarios (forward, left/right turning, wider-side preference, active-turn side abort + anti-oscillation cooldown, full dead-end reverse recovery, rear-blocked abort, sensor timeout & clock reset, `UNKNOWN`/malformed inputs, max turn/reverse caps, shutdown zero-velocity stop, and parameter validation).
-- `test_detector_decision_integration.py` — live `rclpy` node-to-node integration (`/scan` → `/obstacle_status` → `/diff_drive_base_controller/cmd_vel` + shutdown stop).
+### Test Suites Included (`src/robot_gazebo/test/`)
+- `test_directional_obstacle_detector.py` — unit tests for sector boundaries, `+inf` handling, `NaN`/`-inf`/out-of-range filtering, empty scans, and parameter validation.
+- `test_obstacle_avoidance_decision.py` — unit tests for core decision & safety scenarios (forward, left/right turning, wider-side preference, active-turn side abort + anti-oscillation cooldown, dead-end reverse recovery, rear-blocked abort, sensor timeout & clock reset, `UNKNOWN`/malformed inputs, max turn/reverse caps, shutdown zero-velocity stop, and parameter validation).
+- `test_detector_decision_integration.py` — deterministic `rclpy` node-to-node integration test (single scan publish → `/obstacle_status` → fresh `/diff_drive_base_controller/cmd_vel` across forward, right-turn, active-turn abort, and shutdown stop).
+
+### Verification Scope
+- **Automated unit & node integration tests:** Run via `colcon test --packages-select robot_gazebo` without Gazebo (fast, deterministic logic and ROS 2 messaging checks).
+- **Not covered by `colcon test`:** Full Gazebo physics validation—such as real braking distances under wheel slip, skid-steer swept-turn clearance, and VM Real Time Factor behavior—must be measured directly in Gazebo.
 
 ---
 
@@ -445,9 +449,13 @@ pkill -f "[r]viz2"
 ## 12. Current Limitations & Future Roadmap
 
 ### Current Limitations
+- **Swept-footprint turning clearance is not guaranteed by 4-sector thresholds alone:** Around `base_link` (`0, 0`), the front display corners (`x = +1.5375 m, y = ±0.38 m`) sweep a radius of `1.584 m` (`3.17 m` diameter), and rear chassis corners (`x = -1.20 m, y = ±0.675 m`) sweep `1.377 m`. Because `lidar_link` is offset at `x = -0.15 m`, points on the `1.584 m` swept circle lie up to `1.734 m` from the LiDAR at the front and `1.716 m` at the `+30°` sector boundary. Consequently:
+  - `turn_side_abort_distance` (`1.75 m`) leaves only `~1.6 cm` above the `1.734 m` worst-case LiDAR-to-swept-corner distance.
+  - Turning toward a clear side does **not** check whether the opposite side or rear has clearance for the swinging rear corners (`1.377 m` around `base_link`).
+  - Four-wheel skid steering shifts the instantaneous center of rotation under tire slip, enlarging the real swept circle beyond ideal geometry.
+- **Mechanical braking distance is uncharacterized:** At `0.75 m/s`, worst-case sensing + control-loop latency (`10 Hz` LiDAR + `10 Hz` decision timer + `100 Hz` controller ≈ `0.21 s`) consumes `~0.16 m` before deceleration begins. Because `diff_drive_controller.yaml` configures no acceleration/deceleration limits, actual Gazebo mechanical braking distance depends on physics/friction/RTF and must be measured experimentally in Gazebo.
 - **Reactive navigation only:** The robot reacts to immediate 2D LiDAR scans without global mapping, localization, or goal-based path planning yet.
 - **2D planar sensing (`z ≈ 1.0 m`):** Low curbs, steps, or overhead overhangs outside the LiDAR scan plane are not detected.
-- **Large turning footprint:** With a `2.74 m × 1.74 m` footprint (`~3.16 m` turning circle), tight alleys narrower than `~3.5 m` require reverse-and-turn recovery rather than spinning in place.
 - **VM graphics overhead:** Running Gazebo GUI + RViz2 simultaneously without 3D hardware acceleration can reduce Gazebo's Real Time Factor; pass `use_rviz:=false` and use `obstacle_course.sdf` for smoother performance in VMs.
 
 ### Implemented
