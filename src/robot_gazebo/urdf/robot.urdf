@@ -2,6 +2,8 @@
 <robot name="distance_robot">
     <link name="base_link">
         <inertial>
+            <!-- Offset slightly rearwards to counterbalance front bumper/display so all 4 wheels share equal load -->
+            <origin xyz="-0.1194 0 0" rpy="0 0 0" />
             <mass value="10.0" />
             <inertia ixx="1.0" ixy="0" ixz="0" iyy="1.0" iyz="0" izz="1.0" />
         </inertial>
@@ -109,7 +111,7 @@
         </visual>
         <collision>
             <geometry>
-                <cylinder radius="0.34" length="0.22" />
+                <sphere radius="0.34" />
             </geometry>
         </collision>
     </link>
@@ -132,7 +134,7 @@
         </visual>
         <collision>
             <geometry>
-                <cylinder radius="0.34" length="0.22" />
+                <sphere radius="0.34" />
             </geometry>
         </collision>
     </link>
@@ -155,7 +157,7 @@
         </visual>
         <collision>
             <geometry>
-                <cylinder radius="0.34" length="0.22" />
+                <sphere radius="0.34" />
             </geometry>
         </collision>
     </link>
@@ -178,7 +180,7 @@
         </visual>
         <collision>
             <geometry>
-                <cylinder radius="0.34" length="0.22" />
+                <sphere radius="0.34" />
             </geometry>
         </collision>
     </link>
@@ -373,6 +375,12 @@
         </joint>
     </ros2_control>
 
+
+    <!-- Consistent symmetric tire friction for clean 4-wheel skid-steer rotation -->
+    <gazebo reference="front_left_wheel"><mu1>0.5</mu1><mu2>0.5</mu2></gazebo>
+    <gazebo reference="rear_left_wheel"><mu1>0.5</mu1><mu2>0.5</mu2></gazebo>
+    <gazebo reference="front_right_wheel"><mu1>0.5</mu1><mu2>0.5</mu2></gazebo>
+    <gazebo reference="rear_right_wheel"><mu1>0.5</mu1><mu2>0.5</mu2></gazebo>
 
     <gazebo>
         <plugin filename="gz_ros2_control-system"
