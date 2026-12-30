@@ -314,10 +314,12 @@ ros2 run robot_gazebo obstacle_avoidance_decision.py \
 
 ### Directional Sectors (`directional_obstacle_detector.py`)
 
-| Sector | Angular Range (default `front_angle_deg = 30.0`) | Default Threshold |
+All valid LiDAR rays are transformed from `lidar_link` (`x = -0.15 m, y = 0.0 m`) into **`base_link`** so every distance is measured symmetrically around the robot's rotation pivot (`display_screen` max swept radius = `1.584 m`; rear chassis corners = `1.377 m`):
+
+| Sector | Angular Range in `base_link` (`front_angle_deg = 30.0`) | Default Threshold |
 |---|---|---|
-| **Front** | `-30°` to `+30°` | `2.90 m` (`~1.21 m` static geometric gap ahead of the `1.69 m` front display tip) |
-| **Left** | `+30°` to `+135°` | `1.85 m` (measured from `lidar_link`; see [Current Limitations](#12-current-limitations--future-roadmap)) |
+| **Front** | `-30°` to `+30°` | `2.75 m` (`~1.21 m` static geometric gap ahead of the `1.54 m` front display tip) |
+| **Left** | `+30°` to `+135°` | `1.85 m` (`~0.27 m` above the `1.584 m` max swept corner radius) |
 | **Right** | `-135°` to `-30°` | `1.85 m` |
 | **Rear** | `> +135°` or `< -135°` | `1.85 m` |
 
@@ -327,17 +329,17 @@ ros2 run robot_gazebo obstacle_avoidance_decision.py \
 2. **Stale sensor timeout & clock reset (`SENSOR TIMEOUT - STOP`):** Stops immediately and resets active maneuvers if `/obstacle_status` stops arriving for `> 0.5 s`. If simulation time jumps backward, clears `last_sensor_update` so a fresh post-reset scan is required before resuming.
 3. **Input sanitization:** Any unrecognized status string, `UNKNOWN` status, `NaN`/`inf`, or non-positive distance is sanitized to `UNKNOWN` and never assumed safe.
 4. **Forward driving (`MOVE FORWARD`):** Drives forward at `0.75 m/s` whenever `front == 'CLEAR'`.
-5. **Active-turn safety & smart turning (`TURN LEFT` / `TURN RIGHT`):** When the front is blocked:
-   - Only considers sides that are `CLEAR` **and** have distance `>= min_turn_side_clearance` (`2.00 m`).
+5. **Active-turn & tail-swing safety (`TURN LEFT` / `TURN RIGHT`):** When the front is blocked:
+   - Only considers sides that are `CLEAR` with distance `>= min_turn_side_clearance` (`2.00 m`) **and** verifies that both the **opposite side and rear** have known clearance `>= min_turn_body_clearance` (`1.60 m`, clearing the `1.377 m` rear-corner swing).
    - If both sides are safely clear, turns toward whichever side has greater open distance (with a `0.25 m` tie-break margin).
-   - Continuously monitors the chosen turning side during an active turn; if it becomes blocked, `UNKNOWN`, or drops below `turn_side_abort_distance` (`1.75 m`), aborts to `STOP`, waits `turn_cooldown` (`0.5 s`) to avoid oscillation, and re-evaluates.
-   - Turns at `1.05 rad/s` for at least `0.5 s` until `front == 'CLEAR'` and `front_distance >= 3.20 m`.
-6. **Narrow dead-end escape (`REVERSE`):** If Front, Left, and Right are all unsafe (or if `max_turn_duration` of `6.0 s` expires in a tight corner) and `rear == 'CLEAR'` with `rear_distance >= 1.90 m`:
-   - Reverses at `-0.50 m/s` for at least `1.5 s` until Left or Right opens to `>= 2.00 m`, then turns out toward the open side.
-   - Immediately aborts to `STOP` if anything behind becomes unsafe (`< 1.90 m` or `UNKNOWN`).
+   - Continuously monitors the chosen turning side (`CLEAR` and `>= turn_side_abort_distance = 1.85 m`) **and** opposite-side/rear tail-swing clearance (`>= 1.60 m`) during an active turn; if either becomes unsafe or `UNKNOWN`, aborts to `STOP`, waits `turn_cooldown` (`0.5 s`), and re-evaluates.
+   - Turns at `1.05 rad/s` for at least `0.5 s` until `front == 'CLEAR'` and `front_distance >= 3.05 m`.
+6. **Narrow dead-end escape (`REVERSE`):** If Front, Left, and Right cannot safely move forward or turn (or if `max_turn_duration` of `6.0 s` expires in a tight corner) and `rear == 'CLEAR'` with `rear_distance >= 2.05 m` (`base_link` frame, `0.85 m` air gap behind the `1.20 m` tail):
+   - Reverses at `-0.50 m/s` for at least `1.5 s` until Left or Right opens to `>= 2.00 m`, then turns out toward the open side (once tail-swing clearance is satisfied).
+   - Immediately aborts to `STOP` if anything behind becomes unsafe (`< 2.05 m` or `UNKNOWN`).
    - Caps reverse duration at `max_reverse_duration` (`5.0 s`) and stops without entering an endless reverse loop if no escape opens.
 7. **Fail-safe stop & shutdown brake (`STOP`):** Stops whenever safe motion cannot be guaranteed. Disables `rclpy`'s default SIGINT context teardown (`SignalHandlerOptions.NO`) so pressing `Ctrl+C` actively publishes a final zero-velocity `TwistStamped` stop command before exiting (backed up by `diff_drive_base_controller`'s `0.5 s` `cmd_vel_timeout`).
-8. **Strict parameter validation:** Both nodes validate all ROS 2 parameters on startup and raise `ValueError` with a clear message if any threshold, speed, duration, or angle is invalid.
+8. **Strict parameter validation:** Both nodes validate all ROS 2 parameters on startup and raise `ValueError` with a clear message if any threshold, offset, speed, duration, or angle is invalid.
 
 ### Tunable ROS 2 Parameters
 
@@ -345,9 +347,11 @@ ros2 run robot_gazebo obstacle_avoidance_decision.py \
 
 | Parameter | Default | Validation / Description |
 |---|---|---|
-| `front_threshold` | `2.9` m | Must be `> 0`; front obstacle detection distance |
-| `side_threshold` | `1.85` m | Must be `> 0`; Left, Right, and Rear obstacle detection distance |
+| `front_threshold` | `2.75` m | Must be `> 0`; front obstacle detection distance in `base_link` frame |
+| `side_threshold` | `1.85` m | Must be `> 0`; Left, Right, and Rear obstacle detection distance in `base_link` frame |
 | `front_angle_deg` | `30.0` deg | Must be in `(0, 135)`; half-angle of the front cone (`±30°`) |
+| `lidar_offset_x` | `-0.15` m | Must be finite; `lidar_link` X offset in `base_link` (from `robot.urdf`) |
+| `lidar_offset_y` | `0.0` m | Must be finite; `lidar_link` Y offset in `base_link` (from `robot.urdf`) |
 
 **`obstacle_avoidance_decision.py`:**
 
@@ -357,12 +361,13 @@ ros2 run robot_gazebo obstacle_avoidance_decision.py \
 | `linear_speed` | `0.75` m/s | Must be `> 0`; forward driving speed |
 | `reverse_speed` | `-0.50` m/s | Must be `< 0`; reverse escape speed |
 | `turn_speed` | `1.05` rad/s | Must be `> 0`; in-place turning speed |
-| `front_clearance_distance` | `3.2` m | Must be `> 0`; minimum front distance required to end a turn |
+| `front_clearance_distance` | `3.05` m | Must be `> 0`; minimum `base_link` front distance required to end a turn |
 | `min_turn_side_clearance` | `2.0` m | Must be `> 0`; minimum side distance required to start turning toward that side |
-| `turn_side_abort_distance` | `1.75` m | Must be `> 0` and `<= min_turn_side_clearance`; active-turn side abort threshold |
+| `turn_side_abort_distance` | `1.85` m | Must be `> 0` and `<= min_turn_side_clearance`; active-turn side abort threshold |
+| `min_turn_body_clearance` | `1.60` m | Must be `> 0` and `<= min_turn_side_clearance`; opposite-side and rear tail-swing clearance required during turns |
 | `minimum_turn_duration` | `0.5` s | Must be `> 0`; minimum time spent in a turn |
 | `max_turn_duration` | `6.0` s | Must be `>= minimum_turn_duration`; max turn time before reverse/stop recovery |
-| `rear_safety_distance` | `1.9` m | Must be `> 0`; minimum rear clearance required to start/continue reversing |
+| `rear_safety_distance` | `2.05` m | Must be `> 0`; minimum `base_link` rear clearance required to start/continue reversing |
 | `reverse_exit_side_clearance` | `2.0` m | Must be `> 0`; side clearance needed to exit reverse and turn out |
 | `minimum_reverse_duration` | `1.5` s | Must be `> 0`; minimum reverse time to avoid dead-end ping-pong |
 | `max_reverse_duration` | `5.0` s | Must be `>= minimum_reverse_duration`; max reverse duration safety cap |
@@ -449,10 +454,7 @@ pkill -f "[r]viz2"
 ## 12. Current Limitations & Future Roadmap
 
 ### Current Limitations
-- **Swept-footprint turning clearance is not guaranteed by 4-sector thresholds alone:** Around `base_link` (`0, 0`), the front display corners (`x = +1.5375 m, y = ±0.38 m`) sweep a radius of `1.584 m` (`3.17 m` diameter), and rear chassis corners (`x = -1.20 m, y = ±0.675 m`) sweep `1.377 m`. Because `lidar_link` is offset at `x = -0.15 m`, points on the `1.584 m` swept circle lie up to `1.734 m` from the LiDAR at the front and `1.716 m` at the `+30°` sector boundary. Consequently:
-  - `turn_side_abort_distance` (`1.75 m`) leaves only `~1.6 cm` above the `1.734 m` worst-case LiDAR-to-swept-corner distance.
-  - Turning toward a clear side does **not** check whether the opposite side or rear has clearance for the swinging rear corners (`1.377 m` around `base_link`).
-  - Four-wheel skid steering shifts the instantaneous center of rotation under tire slip, enlarging the real swept circle beyond ideal geometry.
+- **Skid-steer turning envelope & 4-sector approximation:** Transforming LiDAR rays to `base_link` (`0, 0`) makes the rigid-body swept radius uniform (`1.584 m` max front corner; `1.377 m` rear corners), and `min_turn_body_clearance` (`1.60 m`) + `turn_side_abort_distance` (`1.85 m`) add real margin. However, four-wheel skid steering still shifts the instantaneous center of rotation under tire slip, and 4 coarse sectors remain an approximation compared to full polygon costmap collision checking in Nav2.
 - **Mechanical braking distance is uncharacterized:** At `0.75 m/s`, worst-case sensing + control-loop latency (`10 Hz` LiDAR + `10 Hz` decision timer + `100 Hz` controller ≈ `0.21 s`) consumes `~0.16 m` before deceleration begins. Because `diff_drive_controller.yaml` configures no acceleration/deceleration limits, actual Gazebo mechanical braking distance depends on physics/friction/RTF and must be measured experimentally in Gazebo.
 - **Reactive navigation only:** The robot reacts to immediate 2D LiDAR scans without global mapping, localization, or goal-based path planning yet.
 - **2D planar sensing (`z ≈ 1.0 m`):** Low curbs, steps, or overhead overhangs outside the LiDAR scan plane are not detected.

@@ -55,10 +55,34 @@ def test_open_space_inf_maps_to_clear():
         assert status.left == detector_mod.STATUS_CLEAR
         assert status.rear == detector_mod.STATUS_CLEAR
         assert status.right == detector_mod.STATUS_CLEAR
-        assert math.isclose(status.front_distance, 8.0, rel_tol=1e-5)
-        assert math.isclose(status.left_distance, 8.0, rel_tol=1e-5)
-        assert math.isclose(status.rear_distance, 8.0, rel_tol=1e-5)
-        assert math.isclose(status.right_distance, 8.0, rel_tol=1e-5)
+        # With lidar_offset_x = -0.15 m, range_max=8.0 m maps to 7.85 m directly ahead.
+        assert math.isclose(status.front_distance, 7.85, rel_tol=1e-4)
+        assert status.left_distance > 7.8
+        assert status.right_distance > 7.8
+        assert status.rear_distance > 8.0
+    finally:
+        node.destroy_node()
+
+
+def test_lidar_to_base_link_offset_transform():
+    node = detector_mod.DirectionalObstacleDetector()
+    try:
+        ranges = [8.0] * 360
+        ranges[180] = 3.0   # 0 deg in lidar_link -> x_base = 3.0 - 0.15 = 2.85 m (CLEAR > 2.75 m)
+        ranges[270] = 2.0   # +90 deg in lidar_link -> hypot(-0.15, 2.0) = 2.0056 m (CLEAR > 1.85 m)
+        ranges[90] = 1.8    # -90 deg in lidar_link -> hypot(-0.15, -1.8) = 1.8062 m (OBSTACLE <= 1.85 m)
+        ranges[0] = 1.65    # -180 deg in lidar_link -> x_base = -1.65 - 0.15 = -1.80 m (OBSTACLE <= 1.85 m)
+
+        status = node.classify_scan(make_scan(ranges))
+
+        assert status.front == detector_mod.STATUS_CLEAR
+        assert math.isclose(status.front_distance, 2.85, rel_tol=1e-4)
+        assert status.left == detector_mod.STATUS_CLEAR
+        assert math.isclose(status.left_distance, math.hypot(-0.15, 2.0), rel_tol=1e-4)
+        assert status.right == detector_mod.STATUS_OBSTACLE
+        assert math.isclose(status.right_distance, math.hypot(-0.15, -1.8), rel_tol=1e-4)
+        assert status.rear == detector_mod.STATUS_OBSTACLE
+        assert math.isclose(status.rear_distance, 1.80, rel_tol=1e-4)
     finally:
         node.destroy_node()
 
@@ -68,21 +92,21 @@ def test_directional_sector_classification():
     try:
         # 360 samples from -180 deg to +179 deg in 1-degree steps
         ranges = [8.0] * 360
-        ranges[180] = 2.5   # 0 deg -> front (<= 2.9 m -> OBSTACLE)
-        ranges[270] = 1.5   # +90 deg -> left (<= 1.85 m -> OBSTACLE)
-        ranges[90] = 2.2    # -90 deg -> right (> 1.85 m -> CLEAR)
-        ranges[0] = 1.7     # -180 deg -> rear (<= 1.85 m -> OBSTACLE)
+        ranges[180] = 2.65  # 0 deg -> 2.50 m in base_link (<= 2.75 m -> OBSTACLE)
+        ranges[270] = 1.5   # +90 deg -> ~1.51 m in base_link (<= 1.85 m -> OBSTACLE)
+        ranges[90] = 2.2    # -90 deg -> ~2.21 m in base_link (> 1.85 m -> CLEAR)
+        ranges[0] = 1.55    # -180 deg -> 1.70 m in base_link (<= 1.85 m -> OBSTACLE)
 
         status = node.classify_scan(make_scan(ranges))
 
         assert status.front == detector_mod.STATUS_OBSTACLE
-        assert math.isclose(status.front_distance, 2.5, rel_tol=1e-5)
+        assert math.isclose(status.front_distance, 2.50, rel_tol=1e-4)
         assert status.left == detector_mod.STATUS_OBSTACLE
-        assert math.isclose(status.left_distance, 1.5, rel_tol=1e-5)
+        assert math.isclose(status.left_distance, math.hypot(-0.15, 1.5), rel_tol=1e-4)
         assert status.right == detector_mod.STATUS_CLEAR
-        assert math.isclose(status.right_distance, 2.2, rel_tol=1e-5)
+        assert math.isclose(status.right_distance, math.hypot(-0.15, -2.2), rel_tol=1e-4)
         assert status.rear == detector_mod.STATUS_OBSTACLE
-        assert math.isclose(status.rear_distance, 1.7, rel_tol=1e-5)
+        assert math.isclose(status.rear_distance, 1.70, rel_tol=1e-4)
     finally:
         node.destroy_node()
 
@@ -135,6 +159,8 @@ def test_empty_scan_returns_all_unknown():
         ('front_angle_deg', 0.0),
         ('front_angle_deg', 135.0),
         ('front_angle_deg', 180.0),
+        ('lidar_offset_x', float('nan')),
+        ('lidar_offset_y', float('inf')),
     ]
 )
 def test_invalid_detector_parameters_rejected(param_name, bad_value):

@@ -163,10 +163,10 @@ def test_detector_to_decision_end_to_end():
             expected_angular_z=0.0,
         )
 
-        # Scenario 2: Front + Left blocked, Right clear -> TURN RIGHT (-1.05 rad/s)
+        # Scenario 2: Front + Left blocked (Left=1.70 m >= 1.60 m tail swing), Right clear -> TURN RIGHT (-1.05 rad/s)
         ranges_turn_right = [8.0] * 360
-        ranges_turn_right[180] = 2.0  # front (<= 2.9 m)
-        ranges_turn_right[270] = 1.4  # left (<= 1.85 m)
+        ranges_turn_right[180] = 2.0  # front (1.85 m in base_link <= 2.75 m)
+        ranges_turn_right[270] = 1.70  # left (~1.71 m in base_link <= 1.85 m, >= 1.60 m tail swing)
         publish_once_and_verify(
             make_scan(ranges_turn_right),
             {'front': 'OBSTACLE', 'left': 'OBSTACLE', 'right': 'CLEAR', 'rear': 'CLEAR'},
@@ -176,9 +176,9 @@ def test_detector_to_decision_end_to_end():
 
         # Scenario 3: Active turning side (Right) becomes blocked -> abort to STOP (0.0, 0.0)
         ranges_abort = [8.0] * 360
-        ranges_abort[180] = 2.0  # front
-        ranges_abort[270] = 1.4  # left
-        ranges_abort[90] = 1.4   # right (blocks active right turn)
+        ranges_abort[180] = 2.0   # front
+        ranges_abort[270] = 1.70  # left
+        ranges_abort[90] = 1.40   # right (blocks active right turn)
         publish_once_and_verify(
             make_scan(ranges_abort),
             {'front': 'OBSTACLE', 'left': 'OBSTACLE', 'right': 'OBSTACLE', 'rear': 'CLEAR'},

@@ -28,10 +28,11 @@ class ObstacleAvoidanceDecision(Node):
         self.declare_parameter('sensor_timeout', 0.5)
         self.declare_parameter('minimum_turn_duration', 0.5)
         self.declare_parameter('max_turn_duration', 6.0)
-        self.declare_parameter('front_clearance_distance', 3.2)
+        self.declare_parameter('front_clearance_distance', 3.05)
         self.declare_parameter('min_turn_side_clearance', 2.0)
-        self.declare_parameter('turn_side_abort_distance', 1.75)
-        self.declare_parameter('rear_safety_distance', 1.9)
+        self.declare_parameter('turn_side_abort_distance', 1.85)
+        self.declare_parameter('min_turn_body_clearance', 1.60)
+        self.declare_parameter('rear_safety_distance', 2.05)
         self.declare_parameter('reverse_exit_side_clearance', 2.0)
         self.declare_parameter('minimum_reverse_duration', 1.5)
         self.declare_parameter('max_reverse_duration', 5.0)
@@ -67,6 +68,9 @@ class ObstacleAvoidanceDecision(Node):
         )
         self.turn_side_abort_distance = float(
             self.get_parameter('turn_side_abort_distance').value
+        )
+        self.min_turn_body_clearance = float(
+            self.get_parameter('min_turn_body_clearance').value
         )
         self.rear_safety_distance = float(
             self.get_parameter('rear_safety_distance').value
@@ -159,6 +163,7 @@ class ObstacleAvoidanceDecision(Node):
             'front_clearance_distance': self.front_clearance_distance,
             'min_turn_side_clearance': self.min_turn_side_clearance,
             'turn_side_abort_distance': self.turn_side_abort_distance,
+            'min_turn_body_clearance': self.min_turn_body_clearance,
             'rear_safety_distance': self.rear_safety_distance,
             'reverse_exit_side_clearance': self.reverse_exit_side_clearance,
             'minimum_reverse_duration': self.minimum_reverse_duration,
@@ -200,6 +205,12 @@ class ObstacleAvoidanceDecision(Node):
         if self.turn_side_abort_distance > self.min_turn_side_clearance:
             raise ValueError(
                 f'turn_side_abort_distance ({self.turn_side_abort_distance}) must be <= '
+                f'min_turn_side_clearance ({self.min_turn_side_clearance}).'
+            )
+
+        if self.min_turn_body_clearance > self.min_turn_side_clearance:
+            raise ValueError(
+                f'min_turn_body_clearance ({self.min_turn_body_clearance}) must be <= '
                 f'min_turn_side_clearance ({self.min_turn_side_clearance}).'
             )
 
@@ -253,7 +264,42 @@ class ObstacleAvoidanceDecision(Node):
             self.rear_safety_distance
         )
 
+    @staticmethod
+    def _has_known_clearance(status, distance, min_distance):
+        return (
+            status != STATUS_UNKNOWN
+            and math.isfinite(distance)
+            and distance >= min_distance
+        )
+
+    def _has_body_swing_clearance(self, direction):
+        # Verify rear and opposite side clear the robot's rear-corner swing (1.377 m).
+        rear_safe = self._has_known_clearance(
+            self.rear_status,
+            self.rear_distance,
+            self.min_turn_body_clearance
+        )
+        if not rear_safe:
+            return False
+
+        if direction == 'left':
+            return self._has_known_clearance(
+                self.right_status,
+                self.right_distance,
+                self.min_turn_body_clearance
+            )
+        if direction == 'right':
+            return self._has_known_clearance(
+                self.left_status,
+                self.left_distance,
+                self.min_turn_body_clearance
+            )
+        return False
+
     def _is_side_safe_for_active_turn(self, direction):
+        if not self._has_body_swing_clearance(direction):
+            return False
+
         if direction == 'left':
             return self._is_clear(
                 self.left_status,
@@ -275,15 +321,21 @@ class ObstacleAvoidanceDecision(Node):
 
     def choose_turn_direction(self):
 
-        left_safe = self._is_clear(
-            self.left_status,
-            self.left_distance,
-            self.min_turn_side_clearance
+        left_safe = (
+            self._is_clear(
+                self.left_status,
+                self.left_distance,
+                self.min_turn_side_clearance
+            )
+            and self._has_body_swing_clearance('left')
         )
-        right_safe = self._is_clear(
-            self.right_status,
-            self.right_distance,
-            self.min_turn_side_clearance
+        right_safe = (
+            self._is_clear(
+                self.right_status,
+                self.right_distance,
+                self.min_turn_side_clearance
+            )
+            and self._has_body_swing_clearance('right')
         )
 
         # When both sides are safely clear, prefer the side with more open space.

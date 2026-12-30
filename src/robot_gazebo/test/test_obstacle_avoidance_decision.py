@@ -87,7 +87,7 @@ def test_front_clear_moves_forward():
         node.destroy_node()
 
 
-# Scenario 2: Front blocked, left clear, right blocked -> turn left
+# Scenario 2: Front blocked, left clear, right blocked (but >= 1.60 m tail swing) -> turn left
 def test_front_blocked_left_clear_turns_left():
     node = create_decision_node()
     try:
@@ -95,7 +95,7 @@ def test_front_blocked_left_clear_turns_left():
             node, 10.0,
             front=(OBSTACLE, 2.5),
             left=(CLEAR, 4.0),
-            right=(OBSTACLE, 1.5),
+            right=(OBSTACLE, 1.70),
             rear=(CLEAR, 8.0),
         )
         assert node.decide_action(make_time(10.1)) == 'TURN LEFT'
@@ -103,14 +103,14 @@ def test_front_blocked_left_clear_turns_left():
         node.destroy_node()
 
 
-# Scenario 3: Front blocked, right clear, left blocked -> turn right
+# Scenario 3: Front blocked, right clear, left blocked (but >= 1.60 m tail swing) -> turn right
 def test_front_blocked_right_clear_turns_right():
     node = create_decision_node()
     try:
         set_status(
             node, 10.0,
             front=(OBSTACLE, 2.5),
-            left=(OBSTACLE, 1.5),
+            left=(OBSTACLE, 1.70),
             right=(CLEAR, 4.0),
             rear=(CLEAR, 8.0),
         )
@@ -172,17 +172,18 @@ def test_dead_end_recovery_sequence():
         )
         assert node.decide_action(make_time(10.9)) == 'REVERSE'
 
-        # 5-7: After minimum_reverse_duration (1.5 s) and right side clears >= 2.0 m -> TURN RIGHT
+        # 5-7: After minimum_reverse_duration (1.5 s) and right side clears >= 2.0 m
+        #      with left >= min_turn_body_clearance (1.60 m) -> TURN RIGHT
         set_status(
             node, 11.7,
-            front=(OBSTACLE, 2.8),
-            left=(OBSTACLE, 1.5),
+            front=(OBSTACLE, 2.6),
+            left=(OBSTACLE, 1.70),
             right=(CLEAR, 3.5),
             rear=(CLEAR, 6.5),
         )
         assert node.decide_action(make_time(11.8)) == 'TURN RIGHT'
 
-        # 8: After minimum_turn_duration (0.5 s) and front clears >= 3.2 m -> MOVE FORWARD
+        # 8: After minimum_turn_duration (0.5 s) and front clears >= 3.05 m -> MOVE FORWARD
         set_status(
             node, 12.5,
             front=(CLEAR, 3.5),
@@ -236,11 +237,11 @@ def test_active_turn_side_blocked_aborts_and_reevaluates():
         )
         assert node.decide_action(make_time(10.1)) == 'TURN LEFT'
 
-        # Left side suddenly becomes blocked -> abort immediately to STOP
+        # Left side suddenly becomes blocked (1.70 m < 1.85 m side_threshold, >= 1.60 m tail swing) -> abort to STOP
         set_status(
             node, 10.3,
             front=(OBSTACLE, 2.5),
-            left=(OBSTACLE, 1.4),
+            left=(OBSTACLE, 1.70),
             right=(CLEAR, 3.0),
             rear=(CLEAR, 8.0),
         )
@@ -251,7 +252,7 @@ def test_active_turn_side_blocked_aborts_and_reevaluates():
         set_status(
             node, 10.6,
             front=(OBSTACLE, 2.5),
-            left=(OBSTACLE, 1.4),
+            left=(OBSTACLE, 1.70),
             right=(CLEAR, 3.0),
             rear=(CLEAR, 8.0),
         )
@@ -261,13 +262,68 @@ def test_active_turn_side_blocked_aborts_and_reevaluates():
         set_status(
             node, 11.0,
             front=(OBSTACLE, 2.5),
-            left=(OBSTACLE, 1.4),
+            left=(OBSTACLE, 1.70),
             right=(CLEAR, 3.0),
             rear=(CLEAR, 8.0),
         )
         assert node.decide_action(make_time(11.1)) == 'TURN RIGHT'
     finally:
         node.destroy_node()
+
+
+# Tail-swing safety: opposite side or rear < min_turn_body_clearance (1.60 m) prevents/aborts turn
+def test_tail_swing_clearance_blocks_and_aborts_unsafe_turn():
+    # Case A: Front blocked, Left wide open, Right too close (1.40 m < 1.60 m), Rear safe -> REVERSE instead of spinning
+    node = create_decision_node()
+    try:
+        set_status(
+            node, 10.0,
+            front=(OBSTACLE, 2.4),
+            left=(CLEAR, 5.0),
+            right=(OBSTACLE, 1.40),
+            rear=(CLEAR, 6.0),
+        )
+        assert node.decide_action(make_time(10.1)) == 'REVERSE'
+    finally:
+        node.destroy_node()
+
+    # Case B: Front blocked, Left wide open, Rear too close (1.40 m < 1.60 m) -> STOP (cannot safely turn or reverse)
+    node2 = create_decision_node()
+    try:
+        set_status(
+            node2, 10.0,
+            front=(OBSTACLE, 2.4),
+            left=(CLEAR, 5.0),
+            right=(CLEAR, 5.0),
+            rear=(OBSTACLE, 1.40),
+        )
+        assert node2.decide_action(make_time(10.1)) == 'STOP'
+    finally:
+        node2.destroy_node()
+
+    # Case C: Active left turn aborts immediately if rear drops below min_turn_body_clearance (1.60 m)
+    node3 = create_decision_node()
+    try:
+        set_status(
+            node3, 10.0,
+            front=(OBSTACLE, 2.4),
+            left=(CLEAR, 4.0),
+            right=(CLEAR, 3.0),
+            rear=(CLEAR, 4.0),
+        )
+        assert node3.decide_action(make_time(10.1)) == 'TURN LEFT'
+
+        set_status(
+            node3, 10.3,
+            front=(OBSTACLE, 2.4),
+            left=(CLEAR, 4.0),
+            right=(CLEAR, 3.0),
+            rear=(OBSTACLE, 1.40),
+        )
+        assert node3.decide_action(make_time(10.4)) == 'STOP'
+        assert node3.turn_direction is None
+    finally:
+        node3.destroy_node()
 
 
 # Scenario 8: Sensor timeout (including during reverse & clock reset) -> STOP and wait for fresh data
@@ -351,7 +407,7 @@ def test_max_turn_duration_recovery_and_stop():
             node, 10.0,
             front=(OBSTACLE, 2.5),
             left=(CLEAR, 3.0),
-            right=(OBSTACLE, 1.4),
+            right=(OBSTACLE, 1.70),
             rear=(CLEAR, 6.0),
         )
         assert node.decide_action(make_time(10.1)) == 'TURN LEFT'
@@ -361,22 +417,22 @@ def test_max_turn_duration_recovery_and_stop():
             node, 16.2,
             front=(OBSTACLE, 2.5),
             left=(CLEAR, 3.0),
-            right=(OBSTACLE, 1.4),
+            right=(OBSTACLE, 1.70),
             rear=(CLEAR, 6.0),
         )
         assert node.decide_action(make_time(16.3)) == 'REVERSE'
     finally:
         node.destroy_node()
 
-    # If rear is blocked when max_turn_duration expires -> STOP
+    # If rear has body-swing clearance (1.70 m >= 1.60 m) but is unsafe to reverse (< 2.05 m) -> STOP
     node2 = create_decision_node()
     try:
         set_status(
             node2, 10.0,
             front=(OBSTACLE, 2.5),
             left=(CLEAR, 3.0),
-            right=(OBSTACLE, 1.4),
-            rear=(OBSTACLE, 1.4),
+            right=(OBSTACLE, 1.70),
+            rear=(OBSTACLE, 1.70),
         )
         assert node2.decide_action(make_time(10.1)) == 'TURN LEFT'
 
@@ -384,8 +440,8 @@ def test_max_turn_duration_recovery_and_stop():
             node2, 16.2,
             front=(OBSTACLE, 2.5),
             left=(CLEAR, 3.0),
-            right=(OBSTACLE, 1.4),
-            rear=(OBSTACLE, 1.4),
+            right=(OBSTACLE, 1.70),
+            rear=(OBSTACLE, 1.70),
         )
         assert node2.decide_action(make_time(16.3)) == 'STOP'
     finally:
@@ -426,12 +482,12 @@ def test_max_reverse_duration_stops_safely():
         )
         assert node.decide_action(make_time(16.1)) == 'STOP'
 
-        # Once a side clears >= 2.0 m, resumes escaping via turn
+        # Once a side clears >= 2.0 m (and opposite side clears >= 1.60 m), resumes escaping via turn
         set_status(
             node, 16.2,
             front=(OBSTACLE, 2.5),
             left=(CLEAR, 3.0),
-            right=(OBSTACLE, 1.4),
+            right=(OBSTACLE, 1.70),
             rear=(CLEAR, 8.0),
         )
         assert node.decide_action(make_time(16.3)) == 'TURN LEFT'
@@ -472,6 +528,8 @@ def test_shutdown_publishes_zero_velocity():
         [Parameter('minimum_turn_duration', value=7.0), Parameter('max_turn_duration', value=6.0)],
         [Parameter('minimum_reverse_duration', value=6.0), Parameter('max_reverse_duration', value=5.0)],
         [Parameter('turn_side_abort_distance', value=2.5), Parameter('min_turn_side_clearance', value=2.0)],
+        [Parameter('min_turn_body_clearance', value=0.0)],
+        [Parameter('min_turn_body_clearance', value=2.5), Parameter('min_turn_side_clearance', value=2.0)],
         [Parameter('turn_cooldown', value=-0.1)],
         [Parameter('side_preference_margin', value=-0.1)],
     ]

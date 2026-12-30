@@ -18,11 +18,14 @@ class DirectionalObstacleDetector(Node):
     def __init__(self, **kwargs):
         super().__init__('directional_obstacle_detector', **kwargs)
 
-        # Front tip (display_screen) is 1.69 m ahead of lidar_link (x=-0.15 m).
-        # Full in-place turning sweep from lidar_link reaches ~1.73 m.
-        self.declare_parameter('front_threshold', 2.9)
+        # Transform LiDAR scans from lidar_link (x=-0.15 m, y=0.0 m) into base_link
+        # so all sector distances are measured symmetrically from the rotation pivot.
+        # Around base_link: display tip sweeps 1.584 m; rear corners sweep 1.377 m.
+        self.declare_parameter('front_threshold', 2.75)
         self.declare_parameter('side_threshold', 1.85)
         self.declare_parameter('front_angle_deg', 30.0)
+        self.declare_parameter('lidar_offset_x', -0.15)
+        self.declare_parameter('lidar_offset_y', 0.0)
 
         self.front_threshold = float(
             self.get_parameter('front_threshold').value
@@ -32,6 +35,12 @@ class DirectionalObstacleDetector(Node):
         )
         self.front_angle_deg = float(
             self.get_parameter('front_angle_deg').value
+        )
+        self.lidar_offset_x = float(
+            self.get_parameter('lidar_offset_x').value
+        )
+        self.lidar_offset_y = float(
+            self.get_parameter('lidar_offset_y').value
         )
 
         self._validate_parameters()
@@ -54,7 +63,9 @@ class DirectionalObstacleDetector(Node):
 
         self.get_logger().info(
             'Directional obstacle detector started '
-            f'(front_threshold={self.front_threshold:.2f} m, '
+            f'(base_link frame, lidar_offset=({self.lidar_offset_x:.2f}, '
+            f'{self.lidar_offset_y:.2f}) m, '
+            f'front_threshold={self.front_threshold:.2f} m, '
             f'side_threshold={self.side_threshold:.2f} m, '
             f'front_angle=+/-{self.front_angle_deg:.0f} deg).'
         )
@@ -73,6 +84,12 @@ class DirectionalObstacleDetector(Node):
         if not math.isfinite(self.front_angle_deg) or not (0.0 < self.front_angle_deg < 135.0):
             raise ValueError(
                 f'Invalid front_angle_deg ({self.front_angle_deg}): must be between 0 and 135 degrees.'
+            )
+
+        if not math.isfinite(self.lidar_offset_x) or not math.isfinite(self.lidar_offset_y):
+            raise ValueError(
+                f'Invalid lidar offset ({self.lidar_offset_x}, {self.lidar_offset_y}): '
+                'offsets must be finite numbers.'
             )
 
     def classify_scan(self, msg):
@@ -114,16 +131,19 @@ class DirectionalObstacleDetector(Node):
                     continue
 
                 raw_angle = msg.angle_min + i * msg.angle_increment
-                angle = math.atan2(math.sin(raw_angle), math.cos(raw_angle))
+                x_base = distance * math.cos(raw_angle) + self.lidar_offset_x
+                y_base = distance * math.sin(raw_angle) + self.lidar_offset_y
+                base_distance = math.hypot(x_base, y_base)
+                angle = math.atan2(y_base, x_base)
 
                 if -self.front_angle <= angle <= self.front_angle:
-                    sectors['front'].append(distance)
+                    sectors['front'].append(base_distance)
                 elif self.front_angle < angle <= rear_boundary:
-                    sectors['left'].append(distance)
+                    sectors['left'].append(base_distance)
                 elif angle > rear_boundary or angle < -rear_boundary:
-                    sectors['rear'].append(distance)
+                    sectors['rear'].append(base_distance)
                 elif -rear_boundary <= angle < -self.front_angle:
-                    sectors['right'].append(distance)
+                    sectors['right'].append(base_distance)
 
         for direction, distances in sectors.items():
             sector_threshold = (
