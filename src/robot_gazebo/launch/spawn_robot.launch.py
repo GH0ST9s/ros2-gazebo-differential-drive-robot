@@ -39,6 +39,7 @@ def generate_launch_description():
     urdf_path = package_path / 'urdf' / 'robot.urdf'
     config_path = package_path / 'config' / 'diff_drive_controller.yaml'
     bridge_config_path = package_path / 'config' / 'bridge.yaml'
+    ekf_config_path = package_path / 'config' / 'ekf.yaml'
     world_path = PathJoinSubstitution([
         str(package_path / 'worlds'),
         LaunchConfiguration('world')
@@ -108,6 +109,21 @@ def generate_launch_description():
         ]
     )
     
+    # --------------------------------------------------
+    # 4b. Start robot_localization EKF (fuses wheel vx + IMU yaw -> odom TF)
+    # --------------------------------------------------
+
+    ekf_filter_node = Node(
+        package='robot_localization',
+        executable='ekf_node',
+        name='ekf_filter_node',
+        output='screen',
+        parameters=[
+            str(ekf_config_path),
+            {'use_sim_time': True}
+        ]
+    )
+
     # --------------------------------------------------
     # Start Rviz2
     # --------------------------------------------------
@@ -313,6 +329,7 @@ def generate_launch_description():
         gazebo,
         robot_state_publisher,
         gazebo_bridge,
+        ekf_filter_node,
         obstacle_detector,
         rviz,
 

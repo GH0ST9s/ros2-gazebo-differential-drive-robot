@@ -28,6 +28,10 @@
       name="gz::sim::systems::Sensors">
       <render_engine>ogre2</render_engine>
     </plugin>
+    <plugin
+      filename="gz-sim-imu-system"
+      name="gz::sim::systems::Imu">
+    </plugin>
 
     <!-- Shadows disabled for much smoother software-rendered performance in VMs. -->
     <light type="directional" name="sun">
