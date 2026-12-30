@@ -135,7 +135,10 @@ controller_server:
       RotateToGoal.slowing_factor: 5.0
       RotateToGoal.lookahead_time: -1.0
       PreferForward.penalty: 2.0
-      PreferForward.scale: 25.0
+      PreferForward.strafe_x: 0.0
+      PreferForward.strafe_theta: 0.0
+      PreferForward.theta_scale: 0.0
+      PreferForward.scale: 5.0
 
 local_costmap:
   local_costmap:
